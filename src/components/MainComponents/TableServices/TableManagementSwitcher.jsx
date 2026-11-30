@@ -36,6 +36,22 @@ const TableManagementSwitcher = (props) => {
 
   return (
     <>
+      <div className="px-3 sm:px-5 pt-3">
+        <div className="ui-tabs" role="group" aria-label="Table view">
+          {VIEW_TABS.map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={view === key}
+              onClick={() => { touchedRef.current = true; setView(key); }}
+              className={`ui-tab inline-flex items-center gap-2 ${view === key ? 'ui-tab-active' : ''}`}
+            >
+              <Icon size={16} /> {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <Component {...props} />
     </>
   );
