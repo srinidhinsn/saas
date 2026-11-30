@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { toast } from "react-toastify";
 import CustomerAutocomplete from './CustomerAutocomplete';
@@ -81,16 +81,30 @@ export default function InvoiceModal({
   tablesMap,
   inventoryMap,
   onClose,
-  onSave
+  onSave,
+  onCreateOrder
 }) {
   const [selectedOrder, setSelectedOrder] = useState(initialOrder);
+
+  const orderIdRef = useRef(initialOrder?.id ?? null);
+const isPendingOrder = !initialOrder?.id; // order does not exist yet; it is created when payment is saved
+
+const ensureOrderId = async () => {
+  if (orderIdRef.current) return orderIdRef.current;
+  if (!onCreateOrder) throw new Error("Order not created");
+  const created = await onCreateOrder();
+  if (!created?.id) throw new Error("Order creation failed");
+  orderIdRef.current = created.id;
+  setSelectedOrder(prev => ({ ...prev, id: created.id, dinein_order_id: created.dinein_order_id }));
+  return created.id;
+};
 
   const [invoiceDraftId, setInvoiceDraftId] = useState(null);
   const [taxPercent, setTaxPercent] = useState(18);
   const [discount, setDiscount] = useState(0);
   const [discountIsPercent, setDiscountIsPercent] = useState(true);
   const [method, setMethod] = useState("Cash");
-  const [paymentStatus, setPaymentStatus] = useState("Pending");
+  const [paymentStatus, setPaymentStatus] = useState(initialOrder?.id ? "Pending" : "Paid");
   const [splitPaymentEnabled, setSplitPaymentEnabled] = useState(false);
   const [paymentSplits, setPaymentSplits] = useState([{ method: "Cash", amount: 0 }]);
   const [balanceAmount, setBalanceAmount] = useState(0);
@@ -286,12 +300,12 @@ export default function InvoiceModal({
     const loadInvoiceDraft = async () => {
       if (!initialOrder) return;
 
-      const invoiceDraft = await fetchInvoiceDraft(initialOrder.id);
+      const invoiceDraft = initialOrder.id ? await fetchInvoiceDraft(initialOrder.id) : {};
 
       setInvoiceDraftId(invoiceDraft?.id ?? null);
       setStatus(invoiceDraft?.status ?? "Draft");
       setDocumentNumber(invoiceDraft?.document_number ?? "");
-      setPaymentStatus(invoiceDraft?.payment_status ?? "Pending");
+      setPaymentStatus(invoiceDraft?.payment_status ?? (initialOrder.id ? "Pending" : "Paid"));
       setSelectedOrder(prev => ({
         ...prev,
         customer_id: invoiceDraft?.customer_id || prev.customer_id || "",
@@ -425,11 +439,12 @@ export default function InvoiceModal({
       }
     }
     try {
+      const orderId = await ensureOrderId();
       const payload = {
         client_id: clientId,
         document_type: "Invoice",
         document_date: new Date().toISOString(),
-        order_id: selectedOrder.id.toString(),
+        order_id: orderId.toString(),
         gst_number: clientGstNumber,
         reference_number: tablesMap[selectedOrder.table_id]?.name || `Table ${selectedOrder.table_id}`,
         subtotal: orderSubtotal,
@@ -502,7 +517,7 @@ export default function InvoiceModal({
       await axios.post(
         `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/update`,
         {
-          id: selectedOrder.id,
+          id: orderId,
           invoice_status: paymentStatus.toLowerCase(),
         },
         { headers: { Authorization: `Bearer ${token}` } }
@@ -528,7 +543,7 @@ export default function InvoiceModal({
   const handleConfirmPayment = async () => {
     setSaving(true);
     try {
-      const invoiceDraft = await fetchInvoiceDraft(selectedOrder.id);
+      const invoiceDraft = await fetchInvoiceDraft(orderIdRef.current);
       const correctInvoiceDraftId = invoiceDraft?.id || invoiceDraftId;
       if (!correctInvoiceDraftId) throw new Error("No invoice draft found");
 
@@ -545,7 +560,7 @@ export default function InvoiceModal({
       await axios.post(
         `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/update`,
         {
-          id: selectedOrder.id,
+          id: orderIdRef.current,
           ...(dineIn ? { status: "served" } : {}),
           invoice_status: paymentStatus.toLowerCase(),
         },
@@ -570,6 +585,10 @@ export default function InvoiceModal({
   // ─── handlePaymentClick ────────────────────────────────────────────────────
 
   const handlePaymentClick = async () => {
+    if (isPendingOrder && !orderIdRef.current && paymentStatus !== "Paid") {
+  toast.error("Set payment status to Paid to place this order");
+  return;
+}
     let draftId = invoiceDraftId;
     try {
       draftId = await saveInvoiceDraft();
@@ -716,7 +735,7 @@ export default function InvoiceModal({
               <div className="flex flex-col md:flex-row items-start md:items-center gap-4 mr-10">
                 <div className="text-ink">
                   <div className="text-ui font-semibold">Table: {tablesMap[selectedOrder.table_id]?.name}</div>
-                  <div className="text-ui-sm text-ink-muted">Order #{selectedOrder.dinein_order_id ?? selectedOrder.id}</div>
+                  <div className="text-ui-sm text-ink-muted">Order #{selectedOrder.dinein_order_id ?? selectedOrder.id ?? 'New'}</div>
                 </div>
                 <div className="text-ink">
                   <div className="text-ui font-semibold">{new Date().toLocaleDateString()}</div>
@@ -1066,6 +1085,7 @@ export default function InvoiceModal({
                     </button>
                     <button
                       onClick={printInvoice}
+                      disabled={!selectedOrder.id}
                       className="ui-btn flex-1 h-11"
                     >
                       <Printer size={18} />

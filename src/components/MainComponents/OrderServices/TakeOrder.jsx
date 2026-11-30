@@ -19,6 +19,7 @@ import {useDietaryTypes, useTimings, useZoneConfig, useMenuData,useCounterTree} 
 import { parseISTTimestamp } from '../../utils/dateRange';
 import CustomerAutocomplete from '../BillingServices/CustomerAutocomplete';
 import { useInvoiceModal } from '../../utils/BillingUtils';
+import { useSearchParams } from 'react-router-dom';
 import {
   TransferTableModal,
   ItemStatusBadge,
@@ -88,6 +89,10 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
   const [currentBatchTimestamp, setCurrentBatchTimestamp] = useState(null);
   const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const isPlacingRef = useRef(false);
+  const pendingPaymentOrderRef = useRef(null);
+  const paymentDraftRef = useRef(null);
+  const createdOrderRef = useRef(null);
+  const [pendingPaymentOrder, setPendingPaymentOrder] = useState(null);
 
   // ── Drafts ────────────────────────────────────────────────────────────────
   const [draftSavedAt, setDraftSavedAt] = useState(null);
@@ -131,6 +136,8 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
   const [zoneConfigId, setZoneConfigId] = useState(null);
   const [selectedDietary, setSelectedDietary] = useState(null);
   const [showTakeawayOrdersModal, setShowTakeawayOrdersModal] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const scannedTableHandledRef = useRef(false);
   const hasFetchedRef = useRef(false);
   const [showDineinPicker, setShowDineinPicker] = useState(false);
   const dineinPickedRef = useRef(false);
@@ -1026,6 +1033,34 @@ const handleWalkInSelect = async () => {
       console.error("TakeOrder initialization failed:", err);
     }
   }, [clientId, token]);
+
+  // QR scan: /order?table=T02 → open that table directly
+useEffect(() => {
+  const scanned = searchParams.get('table');
+  if (!scanned || scannedTableHandledRef.current) return;
+  if (dineinOnlyTables.length === 0 || menuItems.length === 0) return; // wait for data
+
+  scannedTableHandledRef.current = true;
+
+  // remove ?table= so a refresh or back doesn't re-trigger it 
+  const next = new URLSearchParams(searchParams);
+  next.delete('table');
+  setSearchParams(next, { replace: true });
+
+  const match = dineinOnlyTables.find(
+    t => (t.name || '').toLowerCase() === scanned.trim().toLowerCase()
+  );
+  if (!match) {
+    toast.error(`Table "${scanned}" not found`);
+    return;
+  }
+
+  const status = (match.status || '').toLowerCase().trim();
+  if (['vacant', 'available', 'cancelled'].includes(status)) handleTableSelect(match);
+  else if (['occupied', 'served'].includes(status)) handleViewOrder(match);
+  else toast.info(`Table ${match.table_number} is ${status}`);
+}, [searchParams, dineinOnlyTables, menuItems]);
+
   useEffect(() => {
     initializeTakeOrder();
   }, [initializeTakeOrder]);
@@ -1534,20 +1569,7 @@ addToCart(selectedMainItem, null, attachDependents, batch, true);
   // record (line_item_id) and are shown by KDS via that reference.
   // ─────────────────────────────────────────────────────────────────────────
 
-  const handlePlaceOrder = async () => {
-    if (isPlacingRef.current || !canPlaceOrder) return;
-    if (orderMode === 'delivery' && !customerDetails.shipping_address?.trim()) {
-      toast.error('Please enter a delivery address');
-      return;
-    }
-    isPlacingRef.current = true;
-    setIsPlacingOrder(true);
-
-    // For KOT printing we want both parent items and their addon rows
-    // (addons print indented below the parent on the slip)
-    const itemsToPrintKOT = newItems.length > 0 ? [...newItems] : [...cart];
-
-    // For the order API we only send parent (non-addon) items
+  // For the order API we only send parent (non-addon) items
 const buildOrderPayload = (items) =>
   items
     .filter(i => !(i.frontend_unique_key || '').startsWith('cchild_'))
@@ -1561,6 +1583,133 @@ const buildOrderPayload = (items) =>
       slug: i.slug || '',
       frontend_unique_key: i.frontend_unique_key,
     }));
+
+    const NON_DINEIN_MODES = ['takeaway', 'walkin', 'delivery'];
+
+const handlePlaceOrderClick = () => {
+  if (isPlacingRef.current || !canPlaceOrder) return;
+  if (orderMode === 'delivery' && !customerDetails.shipping_address?.trim()) {
+    toast.error('Please enter a delivery address');
+    return;
+  }
+
+  // dine-in and follow-up orders: unchanged
+  if (!NON_DINEIN_MODES.includes(orderMode) || activeOrderId) {
+    handlePlaceOrder();
+    return;
+  }
+
+  // takeaway / walk-in / delivery: open the invoice on the cart. Nothing is saved yet.
+  createdOrderRef.current = null;
+  setPendingPaymentOrder({
+    id: null,
+    dinein_order_id: null,
+    client_id: clientId,
+    table_id: Number(selectedTable),
+    mode: orderMode,
+    total_price: Number(getTotalPrice()),
+    items: buildOrderPayload(cart).map(i => ({ ...i, name: i.item_name })),
+    customer_id: customerDetails.customer_id || '',
+    contact_phone: customerDetails.contact_phone || '',
+    contact_email: customerDetails.contact_email || '',
+    shipping_address: customerDetails.shipping_address || '',
+  });
+};
+
+// called by the invoice modal at the moment payment is saved
+const createPendingOrder = async () => {
+  const total = Number(getTotalPrice());
+  const res = await axios.post(
+    `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/create`,
+    {
+      client_id: clientId,
+      table_id: Number(selectedTable),
+      price: total,
+      gst: 0,
+      cst: 0,
+      total_price: total,
+      status: 'pending',
+      items: buildOrderPayload(cart),
+      customer_id: customerDetails.customer_id || getUserIdFromToken(token) || '',
+      contact_phone: customerDetails.contact_phone || '',
+      contact_email: customerDetails.contact_email || '',
+    },
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  const created = res?.data?.data;
+  createdOrderRef.current = {
+    id: created?.id,
+    dinein_order_id: created?.dinein_order_id || String(created?.id),
+  };
+  return createdOrderRef.current;
+};
+
+// runs when the invoice modal closes: only does anything if an order was created
+const finalizePaidOrder = async () => {
+  const created = createdOrderRef.current;
+  if (!created) return; // payment abandoned: nothing was ever created
+  createdOrderRef.current = null;
+
+  try {
+    await deleteDraftFromDB(selectedTable, clientId, token);
+    await fetchTables();
+
+    const enrichedForKOT = cart.map(ci => {
+      if (ci.category_id) return ci;
+      const mi = menuItems.find(m => Number(m.id) === Number(ci.id));
+      return { ...ci, category_id: mi?.category_id || null };
+    });
+    const tableObj = tables.find(t => t.id.toString() === selectedTable);
+    printKOT({
+      counterTree,
+      categoriesFlat,
+      itemsToPrint: enrichedForKOT,
+      meta: {
+        tableNumber: tableObj?.table_number || selectedTable,
+        orderMode,
+        dineinOrderId: created.dinein_order_id,
+        timestamp: new Date(),
+      },
+    });
+
+    const idToAvailability = {};
+    cart
+      .filter(i => i.is_new_item && !i.saved_sub_order && !i.is_addon && !(i.frontend_unique_key || '').startsWith('cchild_'))
+      .forEach(i => {
+        const a = availabilityMap[i.id];
+        if (a != null) idToAvailability[i.id] = a;
+      });
+    if (Object.keys(idToAvailability).length > 0) menuCache.patchAvailability(clientId, idToAvailability);
+
+    setCart([]);
+    setActiveOrderId(null);
+    setActiveDineinOrderId(null);
+    setShowCart(false);
+    setCurrentView('floor');
+    setCurrentBatchTimestamp(null);
+    setHasNewItems(false);
+    setCustomerDetails({ customer_id: '', contact_phone: '', contact_email: '', shipping_address: '' });
+    setSelectedAddressId('');
+  } catch (err) {
+    console.error('finalizePaidOrder failed:', err);
+    toast.error('Order saved, but the kitchen slip could not be printed');
+  }
+};
+
+  const handlePlaceOrder = async (paidDraftId = null) => {
+    if (isPlacingRef.current || !canPlaceOrder) return;
+    if (orderMode === 'delivery' && !customerDetails.shipping_address?.trim()) {
+      toast.error('Please enter a delivery address');
+      return;
+    }
+    isPlacingRef.current = true;
+    setIsPlacingOrder(true);
+
+    // For KOT printing we want both parent items and their addon rows
+    // (addons print indented below the parent on the slip)
+    const itemsToPrintKOT = newItems.length > 0 ? [...newItems] : [...cart];
+
+    
     try {
       const headers = { Authorization: `Bearer ${token}` };
       let placedOrderId = null;
@@ -1582,7 +1731,7 @@ const buildOrderPayload = (items) =>
           // toast.success(`Sub-order ${r.data.data.dinein_order_id} created!`);
         }
       } else {
-        const existingDraft = await readDraft(selectedTable, clientId, token);
+        const existingDraft = paidDraftId ? { id: paidDraftId } : await readDraft(selectedTable, clientId, token);
         const total = cart.filter(i => !(i.frontend_unique_key || '').startsWith('cchild_'))
                           .reduce((s, i) => s + (i.unit_price || 0) * i.quantity, 0);
         const itemsPayload = buildOrderPayload(cart);
@@ -1722,6 +1871,7 @@ const buildOrderPayload = (items) =>
         // client-side cache only — no axios call, so DB availability is untouched
         menuCache.patchAvailability(clientId, idToAvailability);
       }
+      paymentDraftRef.current = null;
       setCart([]);
       setActiveOrderId(null);
       setActiveDineinOrderId(null);
@@ -1770,6 +1920,7 @@ const buildOrderPayload = (items) =>
 
   const confirmClearCart = async () => {
     await deleteDraftFromDB(selectedTable, clientId, token);
+    paymentDraftRef.current = null;
     setCart([]);
     setSelectedTable('');
     setCurrentView('floor');
@@ -2362,7 +2513,7 @@ const handleBillFromCart = async () => {
 
                         <div className="grid grid-cols-2 gap-2 mt-3">
                           <button
-                            onClick={handlePlaceOrder}
+                            onClick={handlePlaceOrderClick}
                             disabled={!canPlaceOrder || isPlacingOrder}
                             className={`ui-btn ui-btn-add
                               ${canPlaceOrder && !isPlacingOrder
@@ -2568,7 +2719,7 @@ const handleBillFromCart = async () => {
               {/* Action buttons */}
               <div className="grid grid-cols-2 gap-2 mt-3 flex-shrink-0">
                 <button
-                  onClick={handlePlaceOrder}
+                  onClick={handlePlaceOrderClick}
                   disabled={!canPlaceOrder || isPlacingOrder}
                   className={`ui-btn ui-btn-add
                     ${canPlaceOrder && !isPlacingOrder
@@ -2776,6 +2927,22 @@ const handleBillFromCart = async () => {
           }}
         />
       )}
+
+      {pendingPaymentOrder && (
+  <InvoiceModal
+    clientId={clientId}
+    token={token}
+    selectedOrder={pendingPaymentOrder}
+    tablesMap={tables.reduce((m, t) => { m[t.id] = t; return m; }, {})}
+    inventoryMap={inventoryMap}
+    onCreateOrder={createPendingOrder}
+    onClose={() => {
+      setPendingPaymentOrder(null);
+      finalizePaidOrder();
+    }}
+  />
+)}
+
       <StockConfirmModal
   pending={pendingStockConfirm}
   onCancel={() => setPendingStockConfirm(null)}

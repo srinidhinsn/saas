@@ -53,11 +53,18 @@ const LoginWrapper = ({ onLoginSuccess }) => {
 
 const NavigateAfterLogin = ({ authState }) => {
   const { clientId } = useParams();
+  const location = useLocation();
+  const from = location.state?.from;
   const finalClientId = clientId || authState.clientId || 'easyfood';
   const specialRoute = screenRouteMap[authState.screenId];
   const visibleNav = getVisibleNav(authState.token);
   const firstAllowedTab = visibleNav[0] || 'home';
   const route = specialRoute || firstAllowedTab;
+
+  // return to the page the user originally opened (e.g. a scanned QR link)
+  if (from?.pathname?.startsWith('/saas/')) {
+    return <Navigate to={`${from.pathname}${from.search || ''}`} replace />;
+  }
   return <Navigate to={`/saas/${finalClientId}/${route}`} replace />;
 };
 
