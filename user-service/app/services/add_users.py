@@ -16,11 +16,12 @@ from utils.create_notification import get_template_body, render_template
 from zoneinfo import ZoneInfo
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-import logging
+import logging, copy
 logger = logging.getLogger(__name__)
 
 load_dotenv()
 TIMEZONE = os.getenv("TIMEZONE", "UTC") 
+DEFAULT_USER_PREFERENCES = {"kds": {"default_view": "order"},"table_management": {"default_view": "floor"},}
 
 async def create_user_and_person(client_id: str, userReq: UserModel, db: Session, token_realm: str = None):
     if not userReq.username or not userReq.password:
@@ -51,7 +52,7 @@ async def create_user_and_person(client_id: str, userReq: UserModel, db: Session
         db.flush()  
 
         user = User(id=person.id,username=userReq.username,hashed_password=hashed_pw,client_id=client_id,
-            roles=roles,grants=grants)
+            roles=roles,grants=grants,preferences=copy.deepcopy(DEFAULT_USER_PREFERENCES),)
         db.add(user)
         db.commit()
         db.refresh(user)
@@ -665,6 +666,7 @@ async def register_client_service(reg_type: str,user: UserModel,address: Address
             client_id=target_client_id,
             roles=roles,
             grants=grants,
+            preferences=copy.deepcopy(DEFAULT_USER_PREFERENCES),
         )
         db.add(user_entity)
 
