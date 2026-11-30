@@ -13,16 +13,39 @@ const withDefaults = (p = {}) => ({
   table_management: { ...DEFAULT_PREFERENCES.table_management, ...(p?.table_management || {}) },
 });
 
-// One shared object, so the "not loaded yet" value never changes identity between renders.
 const FALLBACK = withDefaults();
 
-const cache = {};          // clientId -> preferences
-const inflight = {};       // clientId -> true while a request is running
+const cache = {};          // `${clientId}:${userId}` -> preferences
+const inflight = {};       // `${clientId}:${userId}` -> true while a request is running
 const listeners = new Set();
 const publish = () => listeners.forEach((fn) => fn());
 
-export const useClientPreferences = (clientId, token) => {
+const keyOf = (clientId, userId) => `${clientId}:${userId}`;
+
+// Reads the user id from the JWT, so callers that forget to pass userId still work
+const userIdFromToken = (token) => {
+  try {
+    const payload = JSON.parse(
+      atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))
+    );
+    return payload.sub || payload.user_id || payload.userId || null;
+  } catch {
+    return null;
+  }
+};
+
+// Call on logout so nothing leaks to the next user
+export const clearPreferencesCache = () => {
+  Object.keys(cache).forEach((k) => delete cache[k]);
+  Object.keys(inflight).forEach((k) => delete inflight[k]);
+  publish();
+};
+
+export const useClientPreferences = (clientId, token, userId) => {
   const [, force] = useState(0);
+
+  const uid = userId ?? userIdFromToken(token);
+  const key = clientId && uid ? keyOf(clientId, uid) : null;
 
   useEffect(() => {
     const fn = () => force((n) => n + 1);
@@ -31,38 +54,42 @@ export const useClientPreferences = (clientId, token) => {
   }, []);
 
   useEffect(() => {
-    if (!clientId || !token || cache[clientId] || inflight[clientId]) return;
-    inflight[clientId] = true;
+    if (!key || !token || cache[key] || inflight[key]) return;
+    inflight[key] = true;
 
     axios
       .get(`${API}/${clientId}/users/preferences`, {
-        params: { client_id: clientId },
+        params: { client_id: clientId, user_id: uid },
         headers: { Authorization: `Bearer ${token}` },
       })
-      .then((res) => { cache[clientId] = withDefaults(res.data?.data); })
+      .then((res) => { cache[key] = withDefaults(res.data?.data); })
       .catch((err) => {
         console.error('Failed to load preferences:', err);
-        cache[clientId] = withDefaults();
+        cache[key] = withDefaults();
       })
       .finally(() => {
-        delete inflight[clientId];
+        delete inflight[key];
         publish();
       });
-  }, [clientId, token]);
+  }, [key, clientId, uid, token]);
 
   const save = useCallback(async (next) => {
-    const res = await axios.post(`${API}/${clientId}/users/preferences`, next, {
-      params: { client_id: clientId },
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    cache[clientId] = withDefaults(res.data?.data);
+    const res = await axios.post(
+      `${API}/${clientId}/users/preferences`,
+      next,
+      {
+        params: { client_id: clientId, user_id: uid },
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    cache[key] = withDefaults(res.data?.data);
     publish();
-    return cache[clientId];
-  }, [clientId, token]);
+    return cache[key];
+  }, [clientId, uid, token, key]);
 
   return {
-    preferences: cache[clientId] || FALLBACK,
-    loaded: !!cache[clientId],
+    preferences: (key && cache[key]) || FALLBACK,
+    loaded: !!(key && cache[key]),
     save,
   };
 };
