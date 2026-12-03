@@ -6,10 +6,29 @@ from typing import List, Dict, Any, Optional
 # billing_service.py
 from models.billing_model import PaymentStatusEnum, ApprovalStatusEnum 
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_,func, text
 from datetime import datetime, timedelta
+import os, zlib
+from entity.billing_entity import BillingDocumentEntity
+from zoneinfo import ZoneInfo
+from sqlalchemy import BigInteger, cast
+from utils.numbering import get_config, render, seq_pattern,period_bounds
+TIMEZONE = os.getenv("TIMEZONE", "UTC")
 
+def _next_invoice_number(db: Session, client_id: str) -> str:
+    now_local = datetime.now(ZoneInfo(TIMEZONE)).replace(tzinfo=None)
+    fmt, reset = get_config("invoice", client_id)
+    ps, pe = period_bounds(reset, now_local)
 
+    lock_key = zlib.crc32(f"invoice:{client_id}".encode())
+    db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock_key})
+
+    pat = seq_pattern(fmt, now_local)
+    last = (db.query(func.max(cast(func.substring(BillingDocumentEntity.document_number, pat), BigInteger)))
+              .filter(BillingDocumentEntity.client_id == client_id,BillingDocumentEntity.document_number.op("~")(pat),
+                      BillingDocumentEntity.invoice_date >= ps,BillingDocumentEntity.invoice_date < pe,)
+              .scalar()) or 0
+    return render(fmt, now_local, last + 1)
 
 # ---------------------------------- support functions ----------------------------------
 # Get Items by Document ID
@@ -21,31 +40,78 @@ def get_billing_document_items(document_id: int, client_id: str, db: Session) ->
     ).all()
     return BillingDocumentItemEntity.copyToModels(items)
 
+def _merge_payment_methods(existing_list, incoming_list):
+    existing = [e for e in (existing_list or []) if isinstance(e, dict)]
+    verified = [e for e in existing if e.get("verified_at")]
+    result, used = [], set()
+
+    for new in incoming_list or []:
+        idx = next((i for i, v in enumerate(verified)
+                    if i not in used and v.get("method") == new.get("method")), None)
+        if idx is not None:
+            used.add(idx)
+            result.append(verified[idx])
+        else:
+            result.append(new)
+
+    result += [v for i, v in enumerate(verified) if i not in used]
+    return result
+
+def _validate_payment_total(methods, total_amount):
+    if not methods or total_amount is None:
+        return
+    s = round(sum(float(m.get("amount") or 0) for m in methods if isinstance(m, dict)), 2)
+    if abs(s - float(total_amount)) > 0.01:
+        raise HTTPException(status_code=400,detail=f"Payment split ({s}) does not match total ({float(total_amount)})")
+    
 # ---------------------------------- endpoint functions ----------------------------------
 
 # 1. /create_document
 def create_document_service(doc: BillingDocument, db: Session) -> BillingDocument:
     try:
-        # Convert the Pydantic model to a dictionary and map to the SQLAlchemy model
         document_data = doc.dict(exclude_unset=True)
+        target = None 
+        if document_data.get("document_type") == "Invoice" and document_data.get("order_id") and document_data.get("client_id"):
+            existing = (
+                db.query(BillingDocumentEntity)
+                .filter(
+                    BillingDocumentEntity.client_id == document_data["client_id"],
+                    BillingDocumentEntity.order_id == str(document_data["order_id"]),
+                    BillingDocumentEntity.document_type == "Invoice",
+                    BillingDocumentEntity.is_active == True,
+                )
+                .order_by(BillingDocumentEntity.id.desc())
+                .first()
+            )
+            if existing:
+                incoming_status = document_data.pop("status", None)
+                incoming_payment_methods = document_data.pop("payment_method", None)
 
-        # Ensure default values for missing fields
-        if "payment_status" not in document_data:
-            document_data["payment_status"] = PaymentStatusEnum.pending
-        if "approval_status" not in document_data:
-            document_data["approval_status"] = ApprovalStatusEnum.pending
-        if "document_version" not in document_data:
-            document_data["document_version"] = 1
+                for key, value in document_data.items():
+                    setattr(existing, key, value)
 
-        # Create the SQLAlchemy object using the cleaned data
-        db_doc = BillingDocumentEntity(**document_data)
+                if incoming_payment_methods is not None:
+                    existing.payment_method = _merge_payment_methods(existing.payment_method, incoming_payment_methods)
 
-        db.add(db_doc)
+                if incoming_status and existing.status in (None, "Draft"):
+                    existing.status = incoming_status
+
+                target = existing
+
+        if target is None:
+            if "payment_status" not in document_data:
+                document_data["payment_status"] = PaymentStatusEnum.pending
+            if "approval_status" not in document_data:
+                document_data["approval_status"] = ApprovalStatusEnum.pending
+            if "document_version" not in document_data:
+                document_data["document_version"] = 1
+            target = BillingDocumentEntity(**document_data)
+            db.add(target)
+        _validate_payment_total(target.payment_method, target.total_amount)
         db.commit()
-        db.refresh(db_doc)
+        db.refresh(target)
+        return BillingDocumentEntity.copyToModel(target)
 
-        # Return the Pydantic model after inserting into the database
-        return BillingDocumentEntity.copyToModel(db_doc)
     except Exception as e:
         db.rollback()
         print(f"Error while creating document: {e}")
@@ -53,7 +119,7 @@ def create_document_service(doc: BillingDocument, db: Session) -> BillingDocumen
 
 
 # 2. /read_document
-def read_documents_service(client_id: str, document_type: str = None, status: str = None, db: Session = None, limit=100, offset=0):
+def read_documents_service(client_id: str, document_type: str = None, status: str = None,order_id: str = None, db: Session = None, limit=100, offset=0):
     query = db.query(BillingDocumentEntity).filter(
         BillingDocumentEntity.client_id == client_id,
         BillingDocumentEntity.is_active == True
@@ -62,7 +128,9 @@ def read_documents_service(client_id: str, document_type: str = None, status: st
         query = query.filter(BillingDocumentEntity.document_type == document_type)
     if status:
         query = query.filter(BillingDocumentEntity.status == status)
-    
+    if order_id:
+        query = query.filter(BillingDocumentEntity.order_id == str(order_id))    
+    query = query.order_by(BillingDocumentEntity.updated_at.desc().nullslast(), BillingDocumentEntity.id.desc())
     query = query.offset(offset).limit(limit)
     results = query.all()
     return BillingDocumentEntity.copyToModels(results)
@@ -77,11 +145,14 @@ def update_document_service(updates: BillingDocument, client_id: str, db: Sessio
 
     if not db_doc:
         raise HTTPException(status_code=404, detail="Document not found")
-
+    update_data = updates.dict(exclude_unset=True)
+    incoming_payment_methods = update_data.pop("payment_method", None)
     # Update the new fields
-    for key, value in updates.dict(exclude_unset=True).items():
+    for key, value in update_data.items():
         setattr(db_doc, key, value)
-
+    if incoming_payment_methods is not None:
+        db_doc.payment_method = _merge_payment_methods(db_doc.payment_method, incoming_payment_methods)
+        _validate_payment_total(db_doc.payment_method, db_doc.total_amount)
     db.commit()
     db.refresh(db_doc)
     return BillingDocumentEntity.copyToModel(db_doc)
@@ -455,12 +526,12 @@ def issue_invoice(db: Session, client_id: str, invoice_id: int) -> dict:
 
     # Assign number if missing
     if not doc.document_number:
-        # Simple sequence: INV-YYYY-<id>  (replace with your own numbering logic)
-        year = datetime.now().strftime("%Y")
-        doc.document_number = f"INV-{year}-{invoice_id:06d}"
+        doc.document_number = _next_invoice_number(db, client_id)
 
     doc.status = "Issued"
-    doc.invoice_date = datetime.now()
+    doc.invoice_date = datetime.now(ZoneInfo(TIMEZONE)).replace(tzinfo=None)
+    if not doc.payment_status:
+        doc.payment_status = PaymentStatusEnum.pending
     db.commit()
     db.refresh(doc)
     return {
@@ -469,9 +540,3 @@ def issue_invoice(db: Session, client_id: str, invoice_id: int) -> dict:
         "status": doc.status,
         "invoice_date": doc.invoice_date.isoformat()
     }
-
-
-
-
-
-
