@@ -24,7 +24,7 @@ getcontext().prec = 18  # increase decimal precision
 def read_inventory(
     client_id: str,
     inventory_id: str | None = Query(default=None),
-    zone_config_id: Optional[str] = Query(default=None),
+    zone_config_id: Optional[int] = Query(default=None),
     context: SaasContext = Depends(verify_token),
     db: Session = Depends(get_db),
 ):

@@ -173,7 +173,7 @@ def create_sub_order(
 
   
 @router.get("/dinein/order")
-def get_orders_for_order_id(client_id: str, order_id: Optional[str] = None, context: SaasContext = Depends(verify_token), db: Session = Depends(get_db)):
+def get_orders_for_order_id(client_id: str, order_id: Optional[int] = None, context: SaasContext = Depends(verify_token), db: Session = Depends(get_db)):
     order = db.query(Db_Order_Entity).filter(
         Db_Order_Entity.client_id == client_id,
         Db_Order_Entity.id == order_id,
