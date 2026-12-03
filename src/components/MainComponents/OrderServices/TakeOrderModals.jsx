@@ -915,6 +915,9 @@ const ORDER_STATUS_BAR = {
 };
 
 export const TableReservation = ({
+  statusFilter = 'all',
+  onStatusFilterChange,
+  statusCounts = { all: 0, vacant: 0, occupied: 0 },
   tables = [],
   orderMode = 'dinein',
   tableOrders = {},
@@ -1018,7 +1021,15 @@ export const TableReservation = ({
               </button>
             ))} */}
           </div>
-
+          {orderMode === 'dinein' && (
+            <div className="ui-tabs" role="group" aria-label="Filter tables by status">
+              {[['all', 'All'],['vacant', 'Vacant'],['occupied', 'Occupied'],].map(([key, label]) => (
+                <button  key={key} type="button"aria-pressed={statusFilter === key}onClick={() => onStatusFilterChange?.(key)}
+                        className={`ui-tab ${statusFilter === key ? 'ui-tab-active' : ''}`}>
+                          {label} ({statusCounts[key]})
+                </button>
+              ))}</div> 
+              )}
           <div className="flex items-center gap-x-3 gap-y-1 text-micro text-ink-muted">
           {Object.entries(ORDER_STATUS_BAR).map(([status, s]) => (
             <span key={status} className="inline-flex items-center gap-1 capitalize">
