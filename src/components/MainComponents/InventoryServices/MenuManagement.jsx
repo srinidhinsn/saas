@@ -754,7 +754,21 @@ const getAllDescendantCategoryIds = (categoryId, categoryTree) => {
     );
     return response.data.data.id;
   };
-
+  const dietaryCounts = React.useMemo(() => {
+    const counts = {};
+    const seen = new Set();
+    menuItems.forEach(item => {
+      // respect the selected zone tab; otherwise count each item once
+      if (zoneConfigId !== null && item.zone_config_id !== zoneConfigId) return;
+      if (zoneConfigId === null) {
+        if (seen.has(item.id)) return;
+        seen.add(item.id);
+      }
+      const key = getDietaryFromSlug(item, dietaryOptions);
+      if (key) counts[key] = (counts[key] || 0) + 1;
+    });
+    return counts;
+  }, [menuItems, zoneConfigId, dietaryOptions]);
   const handleDeleteItem = async () => {
     menuCache.invalidate(clientId);
     try {
@@ -1058,7 +1072,20 @@ const handleBulkUpdate = async () => {
                 </button>
               ))}
             </div>
-
+            <div className="flex gap-1 overflow-x-auto whitespace-nowrap">
+              <button  onClick={() => setSelectedDietary(null)}  className={`ui-tab ${!selectedDietary? "ui-tab-active": ''}`}>
+                       Dietary: All ({menuItems.length})
+              </button>
+              {dietaryOptions.map(type => {
+                const key = type.toLowerCase().replace(/[-_\s]/g, '');
+                return (
+                <button key={key} onClick={() => setSelectedDietary(selectedDietary === key ? null : key)}
+                        className={`ui-tab ${selectedDietary === key? "ui-tab-active": ''}`}>
+                          {dietaryColorMap[key] && (
+                            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${dietaryColorMap[key]}`} />)}
+                            {type} ({dietaryCounts[key] || 0})
+                </button> );})}
+            </div>
             {/* Header */}
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between mb-4">
               <div className="flex-shrink-0 flex items-center gap-2">

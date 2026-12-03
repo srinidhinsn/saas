@@ -830,7 +830,10 @@ const TableManagement_Table = ({ clientId, token, screenIds, userId, realm}) => 
                     const cfg = configs.find(c => Number(c.id) === Number(t?.config_id));
                     return cfg?.zone || t.location_zone || "Unassigned";
                 };
-
+                const sectionOf = (t) => {
+                    const cfg = configs.find(c => Number(c.id) === Number(t?.config_id));
+                    return cfg?.section || t.section || "-";
+                };
                 const usageOf = (t) => {
                     if (!isOccupied(t)) return "Not recorded";
                     if (t.usage_minutes != null) return `${t.usage_minutes} min`;
@@ -937,6 +940,7 @@ const TableManagement_Table = ({ clientId, token, screenIds, userId, realm}) => 
                                 emptyText="No tables match your search"
                                 columns={[
                                     { header: "Dining area", render: t => areaOf(t) },
+                                    { header: "Section", render: t => sectionOf(t) },  
                                     { header: "Table name", cellClass: "font-semibold text-brand-dark", render: t => t.name },
                                     { header: "Seats", render: t => t.table_type },
                                     {
