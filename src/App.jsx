@@ -53,13 +53,20 @@ const LoginWrapper = ({ onLoginSuccess }) => {
 
 const NavigateAfterLogin = ({ authState }) => {
   const { clientId } = useParams();
+  const location = useLocation();
+  const from = location.state?.from;
   const finalClientId = clientId || authState.clientId || 'easyfood';
   let isSuperUser = false;
   try { isSuperUser = jwtDecode(authState.token).realm === 'super_user'; } catch {}
   const specialRoute = isSuperUser ? 'super-user-data' : screenRouteMap[authState.screenId];
   const visibleNav = getVisibleNav(authState.token);
   const firstAllowedTab = visibleNav[0] || 'home';
-  const route = specialRoute || visibleNav[0] || 'home';
+  const route = specialRoute || firstAllowedTab;
+
+  // return to the page the user originally opened (e.g. a scanned QR link)
+  if (from?.pathname?.startsWith('/saas/')) {
+    return <Navigate to={`${from.pathname}${from.search || ''}`} replace />;
+  }
   return <Navigate to={`/saas/${finalClientId}/${route}`} replace />;
 };
 
