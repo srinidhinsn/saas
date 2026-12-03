@@ -12,7 +12,7 @@ import { NAV_TABS } from './Navtabs';
 
 import logo from '../../../../public/logo.png';
 
-import { LayoutDashboard, ShoppingCart, Monitor, ChartNoAxesCombined, Receipt, Table2, Utensils, Boxes, Users, UserRound, ChevronDown, Settings  } from 'lucide-react';
+import { LayoutDashboard, ShoppingCart, Monitor, ChartNoAxesCombined, Receipt, Table2, Utensils, Boxes, Users, UserRound, ChevronDown } from 'lucide-react';
 
 
 
@@ -92,7 +92,7 @@ const LEFT_NAV_ORDER = ['home', 'analytics', 'order', 'kds', 'summary', 'billing
 
 const RIGHT_NAV_ORDER = ['table', 'menu', 'inventory', 'counter', 'users'];
 
-const MOBILE_NAV_ORDER = ['home','analytics', 'order', 'kds', 'summary', 'billing', 'table', 'menu', 'inventory', 'users', 'profile'];
+const MOBILE_NAV_ORDER = ['home','analytics', 'order', 'kds', 'summary', 'billing', 'table', 'menu', 'inventory', 'users', 'profile','preferences'];
 
 
 
@@ -702,22 +702,6 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
                 <UserRound size={17} strokeWidth={1.9} /> {userName}
 
               </div>
-
-
-
-              <button
-
-                type="button"
-
-                onClick={() => handleNavigate('preferences')}
-
-                className="ui-tab !px-2 !py-[2.5px] !text-base !leading-6 inline-flex w-full items-center justify-start gap-1.5 text-left"
-
-              >
-
-                <Settings size={17} strokeWidth={1.9} /> Preferences
-
-              </button>
 
 
 
