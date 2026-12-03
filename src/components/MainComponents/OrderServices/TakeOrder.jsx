@@ -49,6 +49,12 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 // TakeOrder — main component
 // ─────────────────────────────────────────────────────────────────────────────
+const normStatus = (s) => {
+  const v = (s || '').toLowerCase().trim();
+  return v === 'available' ? 'vacant' : v;
+};
+const isOccupiedStatus = (s) => ['occupied', 'served'].includes(normStatus(s));
+
 
 const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
 
@@ -149,7 +155,18 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
     ),
     [tables, takeawayTables, walkinTables, deliveryTables]
   );
-  
+  const [floorStatusFilter, setFloorStatusFilter] = useState('all');
+
+  const floorCounts = useMemo(() => ({all: dineinOnlyTables.length,vacant: dineinOnlyTables.filter(t => normStatus(t.status) === 'vacant').length,
+                                      occupied: dineinOnlyTables.filter(t => isOccupiedStatus(t.status)).length,}), [dineinOnlyTables]);
+
+  const floorTables = useMemo(() => {
+        if (floorStatusFilter === 'vacant')
+          return dineinOnlyTables.filter(t => normStatus(t.status) === 'vacant');
+        if (floorStatusFilter === 'occupied')
+          return dineinOnlyTables.filter(t => isOccupiedStatus(t.status));
+        return dineinOnlyTables;
+  }, [dineinOnlyTables, floorStatusFilter]);
   const switchToDineIn = () => {
     setOrderMode('dinein');
     syncPackagingForOrderMode('dinein');
@@ -2160,11 +2177,10 @@ const handleBillFromCart = async () => {
       {/* ══════════════ FLOOR VIEW ══════════════ */}
       {currentView === 'floor' && (
         <TableReservation
-        tables={tables.filter(t =>
-          !takeawayTables.some(tw => tw.id === t.id) &&
-          !walkinTables.some(w => w.id === t.id) &&
-          !deliveryTables.some(d => d.id === t.id)
-        )}
+          tables={floorTables}
+          statusFilter={floorStatusFilter}
+          onStatusFilterChange={setFloorStatusFilter}
+          statusCounts={floorCounts}
           orderMode={orderMode}
           tableOrders={tableOrders}
           draftTableIds={draftTableIds}
