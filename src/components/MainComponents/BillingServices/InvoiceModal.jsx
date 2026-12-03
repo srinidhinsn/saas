@@ -105,6 +105,7 @@ const ensureOrderId = async () => {
   const [discountIsPercent, setDiscountIsPercent] = useState(true);
   const [method, setMethod] = useState("Cash");
   const [paymentStatus, setPaymentStatus] = useState(initialOrder?.id ? "Pending" : "Paid");
+  const [savedPaymentStatus, setSavedPaymentStatus] = useState("Pending");
   const [splitPaymentEnabled, setSplitPaymentEnabled] = useState(false);
   const [paymentSplits, setPaymentSplits] = useState([{ method: "Cash", amount: 0 }]);
   const [balanceAmount, setBalanceAmount] = useState(0);
@@ -321,6 +322,7 @@ const ensureOrderId = async () => {
       setStatus(invoiceDraft?.status ?? "Draft");
       setDocumentNumber(invoiceDraft?.document_number ?? "");
       setPaymentStatus(invoiceDraft?.payment_status ?? (initialOrder.id ? "Pending" : "Paid"));
+      setSavedPaymentStatus(invoiceDraft?.payment_status ?? "Pending");
       setSelectedOrder(prev => ({
         ...prev,
         customer_id: invoiceDraft?.customer_id || prev.customer_id || "",

@@ -12,7 +12,7 @@ import { NAV_TABS } from './Navtabs';
 
 import logo from '../../../../public/logo.png';
 
-import { LayoutDashboard, ShoppingCart, Monitor, ChartNoAxesCombined, Receipt, Table2, Utensils, Boxes, Users, UserRound, MoreVertical  } from 'lucide-react';
+import { LayoutDashboard, ShoppingCart, Monitor, ChartNoAxesCombined, Receipt, Table2, Utensils, Boxes, Users, UserRound, ChevronDown } from 'lucide-react';
 
 
 
@@ -109,6 +109,8 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
   const [darkMode, setDarkMode] = useState(false);
 
   const [profileOpen, setProfileOpen] = useState(false);
+
+  const [fetchedName, setFetchedName] = useState('');
 
 
 
@@ -242,7 +244,7 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
 
 
-  const NavLink = ({ id, children }) => {
+  const NavLink = ({ id, children, mobile = false }) => {
 
     const isActive = active === id;
 
@@ -260,7 +262,7 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
           ui-tab
 
-          !px-2 !py-[2.5px] !text-base !leading-6
+          !px-2 !py-[2.5px] ${mobile ? '!text-base !leading-6' : '!text-sm !leading-5'}
 
           inline-flex items-center gap-1.5 whitespace-nowrap
 
@@ -272,7 +274,7 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
       >
 
-        {Icon && <Icon size={17} strokeWidth={1.9} className="shrink-0" />}
+        {Icon && <Icon size={mobile ? 17 : 15} strokeWidth={1.9} className="shrink-0" />}
 
         {children}
 
@@ -284,9 +286,53 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
 
 
+  useEffect(() => {
+
+    const loadUserName = async () => {
+
+      const token = localStorage.getItem('access_token');
+
+      if (!clientId || !token) return;
+
+      try {
+
+        const res = await axios.get(
+
+          `${import.meta.env.VITE_API_USER_SERVICE_URL}/${clientId}/users/person-details`,
+
+          { headers: { Authorization: `Bearer ${token}` } }
+
+        );
+
+        const p = res.data?.data?.person;
+
+        setFetchedName(p?.first_name || '');
+
+      } catch {
+
+        setFetchedName('');
+
+      }
+
+    };
+
+    loadUserName();
+
+    // re-fetch when the profile page saves new details
+
+    window.addEventListener('user-profile-updated', loadUserName);
+
+    return () => window.removeEventListener('user-profile-updated', loadUserName);
+
+  }, [clientId]);
+
+
+
   const clientData = JSON.parse(localStorage.getItem('client') || 'null');
 
   const displayLabel = clientData?.name || (clientId || 'APP').toUpperCase();
+
+  const userName = fetchedName || 'User';
 
 
 
@@ -348,7 +394,7 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
                 onClick={() => handleNavigate('home')}
 
-                className=" text-xs font-semibold tracking-tight text-brand-dark hover:text-brand transition-colors duration-200 truncate"
+                className=" text-lg font-semibold tracking-tight text-brand-dark hover:text-brand transition-colors duration-200 truncate"
 
                 title={displayLabel}
 
@@ -396,15 +442,23 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
                   onClick={() => setProfileOpen(prev => !prev)}
 
-                  className={`ui-tab !px-2 !py-[2.5px] !text-base !leading-6 inline-flex items-center justify-center ${active === 'profile' || profileOpen ? 'ui-tab-active' : ''}`}
+                  className={`ui-tab !px-2 !py-[2.5px] !text-sm !leading-5 inline-flex items-center gap-2 ${active === 'profile' || active === 'preferences' || profileOpen ? 'ui-tab-active' : ''}`}
 
-                  aria-label="More options"
+                  aria-haspopup="menu"
 
                   aria-expanded={profileOpen}
 
                 >
 
-                  <MoreVertical size={20} strokeWidth={2} />
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-light text-brand-dark">
+
+                    <UserRound size={16} strokeWidth={2} />
+
+                  </span>
+
+                  <span className="max-w-[140px] truncate font-semibold">{userName}</span>
+
+                  <ChevronDown size={16} className={`transition-transform duration-200 ${profileOpen ? 'rotate-180' : ''}`} />
 
                 </button>
 
@@ -629,7 +683,7 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
               {mobileTabs.map(tab => (
 
-                <NavLink key={tab.id} id={tab.id}>{tab.label}</NavLink>
+                <NavLink key={tab.id} id={tab.id} mobile>{tab.label}</NavLink>
 
               ))}
 
@@ -642,6 +696,14 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
 
             <div className="flex flex-col space-y-1">
+
+              <div className="flex items-center gap-2 px-2 py-1 text-sm font-semibold text-brand-dark dark:text-text-primary-dark">
+
+                <UserRound size={17} strokeWidth={1.9} /> {userName}
+
+              </div>
+
+
 
               <button
 
