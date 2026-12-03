@@ -39,10 +39,10 @@ export const needsRazorpay = (splitPaymentEnabled, paymentSplits, method) =>
   splitPaymentEnabled
     ? paymentSplits.some(s => isRazorpayMethod(s.method))
     : isRazorpayMethod(method);
-export const filterPaymentMethods = (gateways = {}) =>
+    export const filterPaymentMethods = (gateways = {}, { allowPhonePe = true } = {}) =>
       PAYMENT_METHODS.filter(m => {
         if (isRazorpayMethod(m.value)) return !!gateways.razorpay;
-        if (isPhonePeMethod(m.value)) return !!gateways.phonepe;
+        if (isPhonePeMethod(m.value)) return allowPhonePe && !!gateways.phonepe;
         return true;
       });
 // Sum of all amounts across split rows

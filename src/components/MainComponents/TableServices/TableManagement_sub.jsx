@@ -8,9 +8,9 @@ import UniversalBulkDeleteModal from "../../utils/Modals/UniversalBulkDeleteModa
 import AccessGuard from "../../utils/Interceptors/ProtectedRoute";
 import TableConfigModal from "../../utils/Modals/TableConfigModal";
 import { menuCache } from '../../utils/Menu-utils/menuCache';
-import { IoSettingsOutline } from "react-icons/io5";
+import { IoSettingsOutline, IoQrCodeOutline } from "react-icons/io5";
 
-const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
+const TableManagement_Card = ({ clientId, token, screenIds, userId, realm }) => {
 
     const [searchTerm, setSearchTerm] = useState("");
     const [tableRanges, setTableRanges] = useState([]);
@@ -23,6 +23,7 @@ const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
     const [showConfirmDelete, setShowConfirmDelete] = useState(false);
     const [deleteTableId, setDeleteTableId] = useState(null);
     const [isGenerating, setIsGenerating] = useState(false);
+    const [qrLoading, setQrLoading] = useState(false);
     const [loading, setLoading] = useState(true);
     const generatingRef = useRef(false);
     const [statusFilter, setStatusFilter] = useState("all");
@@ -252,6 +253,35 @@ const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
         }
         return tables;
     };
+
+    const generateQRCodeForAllTables = async () => {
+    if (qrLoading) return;
+    if (tables.length === 0) {
+        alert("No tables available to generate QR codes");
+        return;
+    }
+    setQrLoading(true);
+    try {
+        const res = await axios.get(
+            `${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/generate-qr`,
+            { headers: { Authorization: `Bearer ${token}` }, responseType: "blob", params: { base_url: window.location.origin } }
+        );
+        const url = window.URL.createObjectURL(new Blob([res.data], { type: "application/zip" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${clientId}_table_qr_codes.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+    } catch (err) {
+        console.error("Error generating QR codes", err);
+        alert("Failed to generate QR codes");
+    } finally {
+        setQrLoading(false);
+    }
+};
+
     const generateTables = async () => {
         if (generatingRef.current) return;
         generatingRef.current = true;
@@ -716,6 +746,13 @@ const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
 
                     <div className="flex flex-wrap gap-2">
                         <button
+    className="ui-btn ui-btn-config"
+    onClick={generateQRCodeForAllTables}
+    disabled={qrLoading}
+>
+    <IoQrCodeOutline /> <span className="hidden md:inline">{qrLoading ? "Generating…" : "Generate QR"}</span>
+</button>
+                        <button
                             className="ui-btn ui-btn-config"
                             onClick={() => setShowConfig(true)}
                         >
@@ -1036,4 +1073,4 @@ const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
     );
 };
 
-export default TableManagement;
+export default TableManagement_Card;
