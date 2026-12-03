@@ -28,7 +28,7 @@ export const navMap = {
 
   analytics: (clientId) => `/${APP_ROOT}/${clientId}/analytics`,
 
-  table: (clientId) => `/${APP_ROOT}/${clientId}/sub-tables`,
+  table: (clientId) => `/${APP_ROOT}/${clientId}/tables`,
 
   menu: (clientId) => `/${APP_ROOT}/${clientId}/menu`,
 
@@ -51,10 +51,8 @@ export const navMap = {
   documents: (clientId) => `/${APP_ROOT}/${clientId}/documents`,
 
   profile: (clientId) => `/${APP_ROOT}/${clientId}/user-profile`,
-
-  counter: (clientId) => `/${APP_ROOT}/${clientId}/counter`,
-
   preferences: (clientId) => `/${APP_ROOT}/${clientId}/preferences`,
+  counter: (clientId) => `/${APP_ROOT}/${clientId}/counter`,
 
 };
 
@@ -83,6 +81,8 @@ const NAV_ICONS = {
   users: Users,
 
   profile: UserRound,
+  
+  preferences: Monitor
 
 };
 
@@ -228,16 +228,6 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
 
 
-  const menuItem = (id) =>
-
-    `flex w-full items-center gap-2 px-4 py-3 text-left text-ui font-semibold transition-colors ${
-
-      active === id ? 'bg-brand-light text-brand-dark' : 'text-ink-soft hover:bg-brand-light hover:text-brand-dark'
-
-    }`;
-
-
-
   const handleNavigate = (id) => {
 
     const fn = navMap[id];
@@ -295,26 +285,47 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
   };
 
 
+
   useEffect(() => {
-  const loadUserName = async () => {
-    const token = localStorage.getItem('access_token');
-    if (!clientId || !token) return;
-    try {
-      const res = await axios.get(
-        `${import.meta.env.VITE_API_USER_SERVICE_URL}/${clientId}/users/person-details`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      const p = res.data?.data?.person;
-      setFetchedName(p?.first_name || '');
-    } catch {
-      setFetchedName('');
-    }
-  };
-  loadUserName();
-  // re-fetch when the profile page saves new details
-  window.addEventListener('user-profile-updated', loadUserName);
-  return () => window.removeEventListener('user-profile-updated', loadUserName);
-}, [clientId]);
+
+    const loadUserName = async () => {
+
+      const token = localStorage.getItem('access_token');
+
+      if (!clientId || !token) return;
+
+      try {
+
+        const res = await axios.get(
+
+          `${import.meta.env.VITE_API_USER_SERVICE_URL}/${clientId}/users/person-details`,
+
+          { headers: { Authorization: `Bearer ${token}` } }
+
+        );
+
+        const p = res.data?.data?.person;
+
+        setFetchedName(p?.first_name || '');
+
+      } catch {
+
+        setFetchedName('');
+
+      }
+
+    };
+
+    loadUserName();
+
+    // re-fetch when the profile page saves new details
+
+    window.addEventListener('user-profile-updated', loadUserName);
+
+    return () => window.removeEventListener('user-profile-updated', loadUserName);
+
+  }, [clientId]);
+
 
 
   const clientData = JSON.parse(localStorage.getItem('client') || 'null');
@@ -421,109 +432,116 @@ const HeaderShared = ({ onLogout, subscription = [] }) => {
 
             {/* Profile Menu */}
 
-            <div className="relative shrink-0">
+            {isVisible('profile') && (
 
-              <button
+              <div className="relative shrink-0">
 
-                type="button"
+                <button
 
-                onClick={() => setProfileOpen(prev => !prev)}
+                  type="button"
 
-                className={`ui-tab !px-2 !py-[2.5px] !text-sm !leading-5 inline-flex items-center gap-2 ${['profile', 'preferences'].includes(active) || profileOpen ? 'ui-tab-active' : ''}`}
+                  onClick={() => setProfileOpen(prev => !prev)}
 
-                aria-haspopup="menu"
+                  className={`ui-tab !px-2 !py-[2.5px] !text-sm !leading-5 inline-flex items-center gap-2 ${active === 'profile' || active === 'preferences' || profileOpen ? 'ui-tab-active' : ''}`}
 
-                aria-expanded={profileOpen}
+                  aria-haspopup="menu"
 
-              >
+                  aria-expanded={profileOpen}
 
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-light text-brand-dark">
+                >
 
-                  <UserRound size={16} strokeWidth={2} />
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-light text-brand-dark">
 
-                </span>
+                    <UserRound size={16} strokeWidth={2} />
 
-                <span className="max-w-[140px] truncate font-semibold">{userName}</span>
+                  </span>
 
-                <ChevronDown size={16} className={`transition-transform duration-200 ${profileOpen ? 'rotate-180' : ''}`} />
+                  <span className="max-w-[140px] truncate font-semibold">{userName}</span>
 
-              </button>
+                  <ChevronDown size={16} className={`transition-transform duration-200 ${profileOpen ? 'rotate-180' : ''}`} />
 
-
-
-              {profileOpen && (
-
-                <>
-
-                  <button
-
-                    type="button"
-
-                    className="fixed inset-0 z-40 cursor-default"
-
-                    onClick={() => setProfileOpen(false)}
-
-                    aria-label="Close menu"
-
-                  />
+                </button>
 
 
 
-                  <div role="menu" className="absolute right-0 top-full mt-2 z-50 w-48 bg-surface border border-brand-line rounded-panel shadow-soft overflow-hidden">
+                {profileOpen && (
 
-                    {isVisible('profile') && (
-
-                      <button type="button" role="menuitem" onClick={() => handleNavigate('profile')} className={menuItem('profile')}>
-
-                        <UserRound size={16} /> Profile
-
-                      </button>
-
-                    )}
-
-
-
-                    <button type="button" role="menuitem" onClick={() => handleNavigate('preferences')} className={menuItem('preferences')}>
-
-                      <Settings size={16} /> Preferences
-
-                    </button>
-
-
-
-                    <div className="border-t border-line-soft" />
-
-
+                  <>
 
                     <button
 
                       type="button"
 
-                      role="menuitem"
+                      className="fixed inset-0 z-40 cursor-default"
 
-                      onClick={() => {
+                      onClick={() => setProfileOpen(false)}
 
-                        setProfileOpen(false);
+                      aria-label="Close menu"
 
-                        onLogout?.();
+                    />
 
-                      }}
 
-                      className="w-full px-4 py-3 text-left text-ui font-semibold text-action-danger hover:bg-brand-light transition-colors"
 
-                    >
+                    <div className="absolute right-0 top-full mt-2 z-50 w-44 bg-surface border border-brand-line rounded-panel shadow-soft overflow-hidden">
 
-                      Logout
+                      <button
 
-                    </button>
+                        type="button"
 
-                  </div>
+                        onClick={() => handleNavigate('profile')}
 
-                </>
+                        className={`w-full px-4 py-3 text-left text-ui font-semibold transition-colors ${active === 'profile'
 
-              )}
+                            ? 'bg-brand-light text-brand-dark'
 
-            </div>
+                            : 'text-ink-soft hover:bg-brand-light hover:text-brand-dark'
+
+                          }`}
+
+                      >
+
+                        My Profile
+
+                      </button>
+                      <button type="button" onClick={() => handleNavigate('preferences')}
+                              className={`w-full px-4 py-3 text-left text-ui font-semibold transition-colors ${active === 'preferences'
+                                          ? 'bg-brand-light text-brand-dark': 'text-ink-soft hover:bg-brand-light hover:text-brand-dark'}`}>
+                              Preferences</button>
+
+
+                      <div className="border-t border-line-soft" />
+
+
+
+                      <button
+
+                        type="button"
+
+                        onClick={() => {
+
+                          setProfileOpen(false);
+
+                          onLogout?.();
+
+                        }}
+
+                        className="w-full px-4 py-3 text-left text-ui font-semibold text-action-danger hover:bg-brand-light transition-colors"
+
+                      >
+
+                        Logout
+
+                      </button>
+
+                    </div>
+
+                  </>
+
+                )}
+
+              </div>
+
+            )}
 
           </div>
 
