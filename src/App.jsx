@@ -56,7 +56,9 @@ const NavigateAfterLogin = ({ authState }) => {
   const location = useLocation();
   const from = location.state?.from;
   const finalClientId = clientId || authState.clientId || 'easyfood';
-  const specialRoute = screenRouteMap[authState.screenId];
+  let isSuperUser = false;
+  try { isSuperUser = jwtDecode(authState.token).realm === 'super_user'; } catch {}
+  const specialRoute = isSuperUser ? 'super-user-data' : screenRouteMap[authState.screenId];
   const visibleNav = getVisibleNav(authState.token);
   const firstAllowedTab = visibleNav[0] || 'home';
   const route = specialRoute || firstAllowedTab;
