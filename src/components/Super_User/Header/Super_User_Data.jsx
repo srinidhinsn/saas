@@ -31,40 +31,21 @@ const exportToExcel = (clients, realm, activeClientId) => {
     const mainSheetData = [
       ["Realm", realm],
       ["Total Tenants", clients.length],
-      ["Total Users", clients.reduce((sum, c) => sum + c.users.length, 0)],
       ["Export Date", today],
       [],
-      ["Tenant Name", "Realm", "User Count", "Status", "Users"],
+      ["Tenant Name", "Realm", "Status"],
     ];
     clients.forEach((client) => {
       mainSheetData.push([
-        client.name, client.realm, client.users.length,
+        client.name, client.realm,
         activeClientId === client.id ? "Active" : "Inactive",
-        client.users.map((u) => u.username).join(", ") || "—",
       ]);
     });
     const ws = XLSX.utils.aoa_to_sheet(mainSheetData);
-    ws["!cols"] = [{ wch: 25 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 40 }];
-
-    const usersSheetData = [
-      ["USERS DETAILED REPORT"], ["Realm", realm], ["Report Date", today], [],
-      ["Tenant", "Username", "Email", "Role", "Status"],
-    ];
-    clients.forEach((client) => {
-      client.users.forEach((user) => {
-        usersSheetData.push([
-          client.name, user.username, user.email || "—",
-          user.roles?.[0] || "user",
-          activeClientId === client.id ? "Active" : "Inactive",
-        ]);
-      });
-    });
-    const usersWs = XLSX.utils.aoa_to_sheet(usersSheetData);
-    usersWs["!cols"] = [{ wch: 25 }, { wch: 20 }, { wch: 25 }, { wch: 15 }, { wch: 15 }];
+    ws["!cols"] = [{ wch: 25 }, { wch: 15 }, { wch: 12 }];
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Tenants Summary");
-    XLSX.utils.book_append_sheet(wb, usersWs, "Users Details");
     XLSX.writeFile(wb, `Tenants_${realm}_${new Date().toISOString().split("T")[0]}.xlsx`);
     return true;
   } catch (err) {
@@ -169,17 +150,8 @@ useEffect(() => {
       );
       const list = [...new Map(results.flat().map((c) => [c.id, c])).values()];
 
-      const full = await Promise.all(
-        list.map((c) =>
-          axios
-            .get(`${base}/${c.id}/users/persons?client_id=${c.id}`, { headers: headers() })
-            .then((pr) => ({ ...c, users: pr.data.data.persons || [] }))
-            .catch(() => ({ ...c, users: [] }))
-        )
-      );
-
       if (cancelled) return;
-      setAllClients(full);
+      setAllClients(list);
       setCurrentPage(1);
       if (failed.length) setToastMsg(`Could not load realm: ${failed.join(", ")}`);
     } catch (e) {
@@ -219,15 +191,7 @@ useEffect(() => {
   /* filtering & pagination */
   const filtered = useMemo(() => {
     const q = searchQuery.toLowerCase();
-    return clients.filter(
-      (c) =>
-        (c.name || "").toLowerCase().includes(q) ||
-        c.users.some(
-          (u) =>
-            (u.username || "").toLowerCase().includes(q) ||
-            (u.email || "").toLowerCase().includes(q)
-        )
-    );
+    return clients.filter((c) => (c.name || "").toLowerCase().includes(q));
   }, [clients, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / itemsPerPage));
@@ -235,7 +199,6 @@ useEffect(() => {
     (currentPage - 1) * itemsPerPage,
     currentPage * itemsPerPage
   );
-  const totalUsers = filtered.reduce((a, c) => a + c.users.length, 0);
 
   const handleExport = () => {
     setExporting(true);
@@ -270,7 +233,7 @@ useEffect(() => {
                   {selectedRealm || "Tenants"}
                 </h2>
                 <p className="text-micro text-ink-muted mt-0.5">
-                  {filtered.length} tenant{filtered.length !== 1 ? "s" : ""} · {totalUsers} user{totalUsers !== 1 ? "s" : ""}
+                  {filtered.length} tenant{filtered.length !== 1 ? "s" : ""}
                 </p>
               </div>
               <button
@@ -332,8 +295,7 @@ useEffect(() => {
                           {client.name}
                         </p>
                         <p className="text-micro text-ink-muted mt-0.5 truncate">
-                          {selectedRealm === "all" && client.realm ? `${client.realm} · ` : ""}
-                          {client.users.length} user{client.users.length !== 1 ? "s" : ""}
+                          {client.realm}
                         </p>
                       </div>
                       {isActive ? (

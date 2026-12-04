@@ -72,16 +72,18 @@ const OldItemRow = ({ group, clientId, token, activeDineinOrderId, onRequestDele
             <div className="flex items-start gap-2 p-3 rounded-panel border border-line bg-surface shadow-panel">
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                     <div className="w-11 h-11 rounded-button-sm overflow-hidden border border-line bg-surface shrink-0">
-                        <ImagePreview
-                            clientId={clientId}
-                            imageId={main.image_id}
-                            token={token}
-                            alt={main.name}
-                            baseUrl={import.meta.env.VITE_API_DOCUMENT_SERVICE_URL}
-                            urlBuilder={({ baseUrl, clientId, imageId }) =>
-                                `${baseUrl}/${clientId}/document/download?doc_id=${imageId}`}
-                            className="w-full h-full object-cover"
-                        />
+                        {main.image_id && (
+                            <ImagePreview
+                                clientId={clientId}
+                                imageId={main.image_id}
+                                token={token}
+                                alt={main.name}
+                                baseUrl={import.meta.env.VITE_API_DOCUMENT_SERVICE_URL}
+                                urlBuilder={({ baseUrl, clientId, imageId }) =>
+                                    `${baseUrl}/${clientId}/document/download?doc_id=${imageId}`}
+                                className="w-full h-full object-cover"
+                            />
+                        )}
                     </div>
                     <div className="min-w-0 flex-1">
                         <h4 className="text-ui font-bold truncate text-ink">{main.name}</h4>
@@ -138,16 +140,18 @@ const NewItemRow = ({ group, clientId, token, onUpdateQuantity, onRemove }) => {
             <div className="flex items-center gap-2 p-3 rounded-panel border border-brand-line bg-brand-tint shadow-panel">
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                     <div className="w-11 h-11 rounded-button-sm overflow-hidden border border-line bg-surface shrink-0">
-                        <ImagePreview
-                            clientId={clientId}
-                            imageId={main.image_id}
-                            token={token}
-                            alt={main.name}
-                            baseUrl={import.meta.env.VITE_API_DOCUMENT_SERVICE_URL}
-                            urlBuilder={({ baseUrl, clientId, imageId }) =>
-                                `${baseUrl}/${clientId}/document/download?doc_id=${imageId}`}
-                            className="w-full h-full object-cover"
-                        />
+                        {main.image_id && (
+                            <ImagePreview
+                                clientId={clientId}
+                                imageId={main.image_id}
+                                token={token}
+                                alt={main.name}
+                                baseUrl={import.meta.env.VITE_API_DOCUMENT_SERVICE_URL}
+                                urlBuilder={({ baseUrl, clientId, imageId }) =>
+                                    `${baseUrl}/${clientId}/document/download?doc_id=${imageId}`}
+                                className="w-full h-full object-cover"
+                            />
+                        )}
                     </div>
                     <div className="min-w-0 flex-1">
                         <h4 className="text-ui font-bold truncate text-ink">{main.name}</h4>
@@ -570,16 +574,18 @@ const MenuPanel = ({ o, clientId, token, screenIds }) => (
                     >
                         <div className={`w-[4px] self-stretch rounded-l-panel flex-shrink-0 ${dietaryColor}`} />
                         <div className="w-14 h-16 rounded-button-sm overflow-hidden shrink-0 bg-brand-light">
-                            <ImagePreview
-                                clientId={clientId}
-                                imageId={item.image_id}
-                                token={token}
-                                alt={item.name}
-                                baseUrl={import.meta.env.VITE_API_DOCUMENT_SERVICE_URL}
-                                urlBuilder={({ baseUrl, clientId, imageId }) =>
-                                    `${baseUrl}/${clientId}/document/download?doc_id=${imageId}`}
-                                className="w-full h-full object-cover"
-                            />
+                            {item.image_id && (
+                                <ImagePreview
+                                    clientId={clientId}
+                                    imageId={item.image_id}
+                                    token={token}
+                                    alt={item.name}
+                                    baseUrl={import.meta.env.VITE_API_DOCUMENT_SERVICE_URL}
+                                    urlBuilder={({ baseUrl, clientId, imageId }) =>
+                                        `${baseUrl}/${clientId}/document/download?doc_id=${imageId}`}
+                                    className="w-full h-full object-cover"
+                                />
+                            )}
                         </div>
                         <div className="flex-1 min-w-0">
                             <h3 className="text-body-sm font-bold text-ink line-clamp-2">
@@ -693,7 +699,7 @@ const Order_Place = (props) => {
             {o.currentView === 'order' && o.cart.length > 0 && (
                 <button
                     onClick={() => o.setShowCart(true)}
-                    className="fixed bottom-6 right-6 bg-brand text-white p-4 rounded-full shadow-soft z-40 lg:hidden flex items-center gap-2"
+                    className="fixed bottom-24 right-6 bg-brand text-white p-4 rounded-full shadow-soft z-40 lg:hidden flex items-center gap-2"
                 >
                     <ShoppingCart size={24} />
                     <span className="text-body-sm font-bold">{o.cart.length}</span>
@@ -708,7 +714,10 @@ const Order_Place = (props) => {
             {/* ── All modals ── */}
             <OrderModals o={o} clientId={clientId} token={token} />
 
-            <CustomerChat clientId={clientId} token={token} />
+            {/* Hidden below lg while the cart sheet is open, so it cannot cover the cart buttons */}
+            <div className={o.currentView === 'order' && o.showCart ? 'hidden lg:contents' : 'contents'}>
+                <CustomerChat clientId={clientId} token={token} />
+            </div>
         </div>
     );
 };
