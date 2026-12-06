@@ -26,23 +26,12 @@ export function getUserNameFromToken(token) {
 // Both order endpoints are read and merged, in case one of them leaves out older orders.
 export async function fetchCustomerOrders(clientId, token) {
     const userId = getUserIdFromToken(token);
-    const base = `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein`;
-    const headers = { Authorization: `Bearer ${token}` };
-
-    const [own, all] = await Promise.allSettled([
-        axios.get(`${base}/customer-orders`, { params: { customer_id: userId }, headers }),
-        axios.get(`${base}/table`, { headers }),
-    ]);
-    if (own.status === 'rejected' && all.status === 'rejected') throw own.reason;
-
-    const rows = (r) => (r.status === 'fulfilled' ? r.value.data?.data || [] : []);
-    const byId = new Map();
-    rows(all)
-        .filter(o => String(o.customer_id) === String(userId))
-        .forEach(o => byId.set(o.id, o));
-    rows(own).forEach(o => byId.set(o.id, o));
-
-    return [...byId.values()].filter(o => !isDraft(o));
+    const url = `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/customer-orders`;
+    const res = await axios.get(url, {
+        params: { customer_id: userId },
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    return (res.data?.data || []).filter(o => !isDraft(o));
 }
 
 // Drafts, including discarded ones (saved as cancelled with only draft items)
@@ -113,16 +102,9 @@ export function rememberPlacedClient(clientId, token) {
     }
 }
 
-// Every order the user placed, in every client they placed one in
-export async function fetchAllMyOrders(routeClientId, token) {
-    let clients = [];
-    try { clients = await fetchClientList(token); } catch { /* optional */ }
-
-    const seen = new Set();
-    const all = [...clients, ...getPlacedClientIds(token), routeClientId]
-        .filter(Boolean)
-        .map(c => (typeof c === 'object' ? c : { id: c }))
-        .filter(c => c.id && !seen.has(String(c.id)) && seen.add(String(c.id)));
-
-    return fetchOrdersForClients(all, token);
+export async function fetchAllMyOrders(clientId, token) {
+    const base = clientId || getTokenPayload(token).client_id;
+    const url = `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${base}/dinein/my-orders`;
+    const res = await axios.get(url, { headers: { Authorization: `Bearer ${token}` } });
+    return (res.data?.data || []).filter(o => !isDraft(o));
 }
