@@ -923,3 +923,27 @@ def get_customer_orders(
         result.append(r)
 
     return ResponseModel(screen_id=context.screen_id,data=result)
+
+@router.get("/dinein/my-orders")
+def get_my_orders_all_clients(client_id: str,context: SaasContext = Depends(verify_token),db: Session = Depends(get_db),):
+    customer_id = str(context.user_id)   # c38bf85b-... from the token
+
+    orders = db.query(Db_Order_Entity).filter(Db_Order_Entity.customer_id == customer_id,).all()
+
+    groups = {}
+    for order in orders:
+        root = _root_dinein_id(order.dinein_order_id or str(order.id))
+        key = (order.client_id, root, _day_bounds(order.created_at, order.client_id)[0])
+        groups.setdefault(key, []).append(order)
+
+    result = []
+    for group in groups.values():
+        r = _merge_group(group, context=context, db=db)
+        r["status_label"] = _status_label(context, r.get("status"))
+        r["client_id"] = r.get("client_id") or group[0].client_id
+        r["business_day_start"] = _day_bounds(
+            min(o.created_at for o in group), group[0].client_id
+        )[0].isoformat()
+        result.append(r)
+
+    return ResponseModel(screen_id=context.screen_id, data=result)
