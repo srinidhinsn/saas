@@ -1,18 +1,12 @@
 import axios from 'axios';
 import { toast } from 'react-toastify';
+import { getUserIdFromToken } from '../../utils/orderData';
+
+export { getUserIdFromToken };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
-
-export function getUserIdFromToken(token) {
-    try {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        return payload.user_id || payload.sub || null;
-    } catch {
-        return null;
-    }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Draft helpers

@@ -6,6 +6,7 @@ import InvoiceModal from "../../MainComponents/BillingServices/InvoiceModal";
 import { Search, Calendar, Eye } from 'lucide-react';
 import { useTenant } from "../../../context/TenantContext";
 import AgGridTable from '../../utils/AgGridTable';
+import { fetchCustomerOrders, parseServerDate, localDateKey, getOrderTotal } from '../../utils/orderData';
 export default function BillingPage_Super_User({  token }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -20,20 +21,19 @@ export default function BillingPage_Super_User({  token }) {
 
   // New state for filters
   const [searchQuery, setSearchQuery] = useState("");
-  const [dateFilter, setDateFilter] = useState(new Date().toISOString().split('T')[0]);
+  const [dateFilter, setDateFilter] = useState(""); // "" = all dates, same as Summary
 
   useEffect(() => {
     async function fetchAll() {
       try {
         setLoading(true);
-        const [ordersRes, tablesRes, invRes] = await Promise.all([
-          axios.get(`${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/table`, { headers: { Authorization: `Bearer ${token}` } }),
+        const [allOrders, tablesRes, invRes] = await Promise.all([
+          fetchCustomerOrders(clientId, token),
           axios.get(`${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/read`, { headers: { Authorization: `Bearer ${token}` } }),
           axios.get(`${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/inventory/read`, { headers: { Authorization: `Bearer ${token}` } }),
         ]);
         
-        const allOrders = ordersRes.data?.data || [];
-        setOrders(allOrders);
+        setOrders([...allOrders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)));
         
         const tMap = {};
         (tablesRes.data?.data || []).forEach((t) => (tMap[t.id] = t));
@@ -58,7 +58,7 @@ export default function BillingPage_Super_User({  token }) {
     // Date filter
     if (dateFilter) {
       filtered = filtered.filter(order => {
-        const orderDate = new Date(order.created_at).toISOString().split('T')[0];
+        const orderDate = localDateKey(parseServerDate(order.created_at));
         return orderDate === dateFilter;
       });
     }
@@ -146,7 +146,13 @@ export default function BillingPage_Super_User({  token }) {
       headerName: 'Table',
       field: 'table_id',
       minWidth: 150,
-      valueGetter: (params) => tablesMap[params.data?.table_id]?.name || `Table ${params.data?.table_id}`,
+      valueGetter: (params) => {
+        const id = params.data?.table_id;
+        if (Number(id) === Number(import.meta.env.VITE_DELIVERY_TABLE_ID)) {
+          return import.meta.env.VITE_DELIVERY_TABLE_NAME || 'Delivery';
+        }
+        return tablesMap[id]?.name || `Table ${id}`;
+      },
       cellRenderer: (params) => (
         <div>
           <div className="text-body-sm font-semibold text-ink">{params.value}</div>
@@ -164,11 +170,16 @@ export default function BillingPage_Super_User({  token }) {
       headerName: 'Total',
       field: 'total_price',
       minWidth: 130,
-      valueGetter: (params) => Number(params.data?.total_price ?? 0),
+      valueGetter: (params) => getOrderTotal(params.data),
       valueFormatter: (params) => `₹${(params.value || 0).toFixed(2)}`,
       cellRenderer: (params) => (
         <div className="text-body-sm font-bold text-brand-dark">₹{Number(params.value || 0).toFixed(2)}</div>
       ),
+    },
+    {
+      headerName: 'Status',
+      field: 'status',
+      minWidth: 120,
     },
     {
       headerName: 'Action',
