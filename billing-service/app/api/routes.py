@@ -14,7 +14,7 @@ from services.billing_service import (
 )
 import os
 from services.payment_services import create_phonepe_order_service, verify_phonepe_payment_service,create_razorpay_order_service, verify_razorpay_payment_service, get_available_gateways_service
-from datetime import datetime
+from datetime import datetime, date
 
 router = APIRouter()
 from dotenv import load_dotenv
@@ -29,10 +29,12 @@ def read_billing_documents(
     client_id: str,
     document_type: str = None,
     status: str = None,order_id: str = None,
+    from_date: Optional[date] = None,
+    to_date: Optional[date] = None,
     context: SaasContext = Depends(verify_token),
     db: Session = Depends(get_db)
 ):
-    documents = read_documents_service(client_id, document_type, status, order_id, db)
+    documents = read_documents_service(client_id, document_type, status, order_id, db, from_date=from_date, to_date=to_date)
     return ResponseModel[List[BillingDocument]](
         screen_id=context.screen_id,
         data=documents

@@ -7,7 +7,7 @@ from typing import List, Dict, Any, Optional
 from models.billing_model import PaymentStatusEnum, ApprovalStatusEnum 
 
 from sqlalchemy import and_, or_,func, text
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 import os, zlib
 from entity.billing_entity import BillingDocumentEntity
 from zoneinfo import ZoneInfo
@@ -117,7 +117,7 @@ def create_document_service(doc: BillingDocument, db: Session) -> BillingDocumen
 
 
 # 2. /read_document
-def read_documents_service(client_id: str, document_type: str = None, status: str = None,order_id: str = None, db: Session = None, limit=100, offset=0):
+def read_documents_service(client_id: str, document_type: str = None, status: str = None,order_id: str = None, db: Session = None, limit=100, offset=0, from_date: date = None, to_date: date = None,):
     query = db.query(BillingDocumentEntity).filter(
         BillingDocumentEntity.client_id == client_id,
         BillingDocumentEntity.is_active == True
@@ -127,7 +127,15 @@ def read_documents_service(client_id: str, document_type: str = None, status: st
     if status:
         query = query.filter(BillingDocumentEntity.status == status)
     if order_id:
-        query = query.filter(BillingDocumentEntity.order_id == str(order_id))    
+        query = query.filter(BillingDocumentEntity.order_id == str(order_id))
+        
+    if not order_id:
+        to_date = to_date or date.today()
+        from_date = from_date or (to_date - timedelta(days=30))
+        query = query.filter(
+            BillingDocumentEntity.document_date >= datetime.combine(from_date, time.min),
+            BillingDocumentEntity.document_date <  datetime.combine(to_date + timedelta(days=1), time.min),
+        ) 
     query = query.order_by(BillingDocumentEntity.updated_at.desc().nullslast(), BillingDocumentEntity.id.desc())
     query = query.offset(offset).limit(limit)
     results = query.all()
