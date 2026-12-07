@@ -17,6 +17,8 @@ import {
   hasInvoiceBeenGenerated
 } from '../../utils/BillingUtils';
 
+const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
+
 export default function BillingPage({ clientId, token }) {
   const navigate = useNavigate();
   const hasFetchedRef = useRef(false);
@@ -30,7 +32,7 @@ export default function BillingPage({ clientId, token }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
-  const todayDate = new Date().toISOString().split('T')[0];
+  const todayDate = todayStr();
   const [datePreset, setDatePreset] = useState('today');
   const [customFrom, setCustomFrom] = useState(todayDate);
   const [customTo, setCustomTo] = useState(todayDate);
@@ -38,6 +40,29 @@ export default function BillingPage({ clientId, token }) {
   const [showViewModal, setShowViewModal] = useState(false);
   const [cancelOrderModal, setCancelOrderModal] = useState({ isOpen: false, orderId: null });
   const [itemDeleteModal, setItemDeleteModal] = useState({ isOpen: false, item: null, orderId: null });
+
+  // the date range currently loaded from the server (today on first load)
+  const loadedRangeRef = useRef({ from: todayStr(), to: todayStr() });
+
+  const fetchOrdersByRange = async (from, to) => {
+    const res = await axios.get(
+      `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/table`,
+      { params: { from_date: from, to_date: to }, headers: { Authorization: `Bearer ${token}` } }
+    );
+    return res.data?.data || [];
+  };
+
+  const fetchBillingMapByRange = async (from, to) => {
+    const res = await axios.get(
+      `${import.meta.env.VITE_API_BILLING_SERVICE_URL}/${clientId}/invoice/read_document`,
+      { params: { from_date: from, to_date: to }, headers: { Authorization: `Bearer ${token}` } }
+    );
+    const bMap = {};
+    (res.data?.data || []).forEach((doc) => {
+      if (doc.order_id != null) bMap[doc.order_id.toString()] = doc;
+    });
+    return bMap;
+  };
 
   useEffect(() => {
     if (hasFetchedRef.current) return;
@@ -49,14 +74,17 @@ export default function BillingPage({ clientId, token }) {
         const cachedTables = menuCache.get('billing_tablesMap', clientId);
         const cachedMenu = menuCache.get('billing_menuMap', clientId);
 
-        const [ordersRes, billingRes, tablesRes, invRes] = await Promise.all([
-          axios.get(`${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/table`, { headers: { Authorization: `Bearer ${token}` } }),
-          axios.get(`${import.meta.env.VITE_API_BILLING_SERVICE_URL}/${clientId}/invoice/read_document`, { headers: { Authorization: `Bearer ${token}` } }),
+        const { from, to } = loadedRangeRef.current;
+
+        const [ordersData, billingMap, tablesRes, invRes] = await Promise.all([
+          fetchOrdersByRange(from, to),
+          fetchBillingMapByRange(from, to),
           cachedTables ? Promise.resolve(null) : axios.get(`${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/read`, { headers: { Authorization: `Bearer ${token}` } }),
           cachedMenu ? Promise.resolve(null) : axios.get(`${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/inventory/read`, { headers: { Authorization: `Bearer ${token}` } }),
         ]);
 
-        setOrders(ordersRes.data?.data || []);
+        setOrders(ordersData);
+        setBillingDocMap(billingMap);
 
         if (cachedTables) {
           setTablesMap(cachedTables);
@@ -75,12 +103,6 @@ export default function BillingPage({ clientId, token }) {
           setInventoryMap(iMap);
           menuCache.set('billing_menuMap', clientId, iMap);
         }
-
-        const bMap = {};
-        (billingRes.data?.data || []).forEach((doc) => {
-          if (doc.order_id != null) bMap[doc.order_id.toString()] = doc;
-        });
-        setBillingDocMap(bMap);
       } catch (e) {
         toast.error("Error loading data");
       } finally {
@@ -104,6 +126,34 @@ useEffect(() => {
   setFilteredOrders(filtered);
 }, [datePreset, customFrom, customTo, orders]);
 
+  // Fetch from the server only when the selected range is outside what is already loaded
+  useEffect(() => {
+    if (loading) return;
+    const { from, to } = getDateRangeFromPreset(datePreset, customFrom, customTo);
+    if (!from || !to || from > to) return;
+
+    // already inside the loaded data, so no server call
+    const loaded = loadedRangeRef.current;
+    if (from >= loaded.from && to <= loaded.to) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const [ordersData, billingMap] = await Promise.all([
+          fetchOrdersByRange(from, to),
+          fetchBillingMapByRange(from, to),
+        ]);
+        if (cancelled) return;
+        loadedRangeRef.current = { from, to };
+        setOrders(ordersData);
+        setBillingDocMap(billingMap);
+      } catch {
+        if (!cancelled) toast.error('Failed to fetch orders');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [datePreset, customFrom, customTo, loading]);
+
   const combineDuplicateItems = (items) => {
     const itemsMap = new Map();
     items.forEach(item => {
@@ -123,13 +173,8 @@ useEffect(() => {
       .filter(item => !item.parent_item_key)
       .reduce((sum, item) => sum + (Number(item.unit_price ?? item.price) || 0) * (Number(item.quantity) || 0), 0);
 
-  const refetchOrders = async () => {
-    const res = await axios.get(
-      `${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/table`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    return res.data?.data || [];
-  };
+  const refetchOrders = () =>
+    fetchOrdersByRange(loadedRangeRef.current.from, loadedRangeRef.current.to);
 
   const handleCancelOrder = async (orderId, reason) => {
     const order = orders.find(o => o.id === orderId);
@@ -306,33 +351,26 @@ useEffect(() => {
   }, [orders, selectedOrder, loading, searchParams]);
 
   const handleInvoiceSave = async (draftId) => {
-    // Optionally refresh orders or perform other actions after save
-    console.log('Invoice saved with ID:', draftId);
-
     try {
-      const res = await axios.get(
-        `${import.meta.env.VITE_API_BILLING_SERVICE_URL}/${clientId}/invoice/read_document`,
-        { headers: { Authorization: `Bearer ${token}` } }
+      setBillingDocMap(
+        await fetchBillingMapByRange(loadedRangeRef.current.from, loadedRangeRef.current.to)
       );
-      const bMap = {};
-      (res.data?.data || []).forEach((doc) => {
-        if (doc.order_id != null) bMap[doc.order_id.toString()] = doc;
-      });
-      setBillingDocMap(bMap);
     } catch (e) {
       toast.error("Failed to refresh billing data");
     }
   };
-  const SERVICE_LABELS = {
+
+    const SERVICE_LABELS = {
     dinein: 'Dine-In', takeaway: 'TakeAway', walkin: 'Walk-in', delivery: 'Delivery',
   };
-  
+
   const getServiceLabel = (order, table) => {
     const raw = order?.mode || order?.order_type || order?.service_type
              || table?.name || '';
     const key = String(raw).toLowerCase().replace(/[\s_-]/g, '');
     return SERVICE_LABELS[key] || raw || '—';
   };
+
   const billingColumnDefs = [
     {
       headerName: 'Order ID',
@@ -351,6 +389,7 @@ useEffect(() => {
         <div>
           <div className="text-body-sm font-semibold text-ink">{params.value}</div>
           <div className="text-ui-sm text-ink-muted">{getServiceLabel(params.data, tablesMap[params.data?.table_id])}</div>
+          
         </div>
       ),
     },

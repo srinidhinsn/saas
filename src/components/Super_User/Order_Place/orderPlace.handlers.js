@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
+import { getUserNameFromToken } from '../../utils/orderData';
 import { getMenuConfig } from '../../utils/menuConfigResolver';
 import {
     getDietaryFromSlug, isItemActive,
@@ -157,57 +158,25 @@ ${selectedAddress.country || ""}
         if (!token || !clientId) return;
 
         const fetchUsernameAndAddresses = async () => {
+            const userId = getUserIdFromToken(token);
+            if (!userId) return;
+
+            // Name comes from the token, so no person / user lists are requested
+            const username = getUserNameFromToken(token);
+
+            setCustomerDetails(prev => ({ ...prev, customer_id: userId, customer_name: username }));
+
             try {
-                const userId = getUserIdFromToken(token);
-                if (!userId) return;
-
-                // ── Get username from /person-details (uses token's user_id directly) ──
-                const personRes = await axios.get(
-                    `${import.meta.env.VITE_API_USER_SERVICE_URL}/${clientId}/users/person-details`,
+                const addrRes = await axios.get(
+                    `${import.meta.env.VITE_API_USER_SERVICE_URL}/${clientId}/users/address`,
                     { headers: { Authorization: `Bearer ${token}` } }
                 );
-
-                const username = personRes.data?.data?.person
-                    ? null  // person-details has first_name/last_name, not username
-                    : null;
-
-                // ── Get username from /users endpoint, match by client_id instead ──
-                const usersRes = await axios.get(
-                    `${import.meta.env.VITE_API_USER_SERVICE_URL}/${clientId}/users/users`,
-                    { headers: { Authorization: `Bearer ${token}` } }
-                );
-                const users = usersRes.data?.data?.users || [];
-
-                // Match by client_id since IDs differ — there's only one user per client here
-                // OR match by the last part of UUID since only last char differs (fragile)
-                // SAFEST: just take the first/only user for this client
-                const match = users.find(u => u.client_id === clientId) || users[0];
-
-                setCustomerDetails(prev => ({
-                    ...prev,
-                    customer_id: userId,
-                    customer_name: match?.username || '',
-                }));
-
-                // Addresses fetch using the DB id (from users list), not token id
-                if (match?.id) {
-                    try {
-                        const addrRes = await axios.get(
-                            `${import.meta.env.VITE_API_USER_SERVICE_URL}/${clientId}/users/address`,
-                            { headers: { Authorization: `Bearer ${token}` } }
-                        );
-                        const addresses = addrRes.data?.data?.addresses || [];
-                        setCustomerAddresses(addresses);
-                        if (addresses.length > 0) {
-                            setSelectedAddressId(String(addresses[0].id));
-                        }
-                    } catch {
-                        setCustomerAddresses([]);
-                    }
-                }
-
+                const addresses = addrRes.data?.data?.addresses || [];
+                setCustomerAddresses(addresses);
+                if (addresses.length > 0) setSelectedAddressId(String(addresses[0].id));
             } catch (err) {
-                console.error('Failed to fetch user info:', err?.response?.data || err.message);
+                console.error('Failed to fetch addresses:', err?.response?.data || err.message);
+                setCustomerAddresses([]);
             }
         };
 
@@ -447,7 +416,7 @@ ${selectedAddress.country || ""}
 
     const fetchTables = async () => {
         const takeawayRoots = (import.meta.env.VITE_TAKEAWAY_TABLE_DEFAULT_ROOT || '')
-            .split(',').map(v => v.trim().toLowerCase());
+            .split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
 
         const [tableRes, configRes] = await Promise.all([
             axios.get(`${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/read`, { headers: { Authorization: `Bearer ${token}` } }),
@@ -466,9 +435,33 @@ ${selectedAddress.country || ""}
             })
             : [];
 
-        const takeaway = list.filter(t => takeawayRoots.some(root => (t.name || '').toLowerCase().startsWith(root)));
-        setTakeawayTables(takeaway);
+        const isDelivery = t => [t.name, t.section, t.location_zone]
+            .some(v => (v || '').toLowerCase().includes('delivery'));
+        const isSuperUser = screenIds?.includes('super_user_v1');
+        const takeaway = list.filter(t =>
+            takeawayRoots.some(root => (t.name || '').toLowerCase().startsWith(root))
+            || (isSuperUser && isDelivery(t))
+        );
+        // Super user: delivery table goes first, so it is the default selection
+        if (isSuperUser) takeaway.sort((a, b) => Number(isDelivery(b)) - Number(isDelivery(a)));
+        // Delivery table from .env: used for every client, no table record needed
+        const deliveryId = Number(import.meta.env.VITE_DELIVERY_TABLE_ID);
+        if (deliveryId) {
+            let delivery = list.find(t => Number(t.id) === deliveryId);
+            if (!delivery) {
+                const name = import.meta.env.VITE_DELIVERY_TABLE_NAME || 'Delivery';
+                delivery = {
+                    id: deliveryId, name, table_number: name, status: 'vacant',
+                    table_type: '', section: name, location_zone: name, config_id: null,
+                };
+                list.push(delivery);
+            }
+            const others = takeaway.filter(t => Number(t.id) !== deliveryId);
+            takeaway.splice(0, takeaway.length, delivery, ...others);
+        }
+
         if (takeaway.length > 0) setTakeawayTableId(takeaway[0].id);
+        setTakeawayTables([...takeaway]);
 
         list.sort((a, b) => a.table_number.localeCompare(b.table_number, undefined, { numeric: true }));
         setTables(list);
@@ -511,11 +504,17 @@ ${selectedAddress.country || ""}
                 (invRes.data?.data || []).forEach(i => (iMap[i.id] = i));
                 setInventoryMap(iMap);
 
-                const fullTree = catRes.data.data.filter(c => c.name?.toLowerCase() !== 'all');
-                const subIds = new Set();
-                fullTree.forEach(c => c.subCategories?.forEach(s => subIds.add(s.id)));
-                const topLevel = fullTree.filter(c => !subIds.has(c.id));
-                const flatCats = flattenCategoryTree(topLevel);
+                const rawTree = Array.isArray(catRes.data?.data) ? catRes.data.data : [];
+                const cleanTree = (nodes) =>
+                    (nodes || []).filter(Boolean).map(n => ({
+                        ...n,
+                        subCategories: cleanTree(n.subCategories),
+                    }));
+                    const fullTree = cleanTree(rawTree).filter(c => c.name?.toLowerCase() !== 'all');
+const subIds = new Set();
+fullTree.forEach(c => c.subCategories?.forEach(s => subIds.add(s.id)));
+const topLevel = fullTree.filter(c => !subIds.has(c.id));
+const flatCats = flattenCategoryTree(topLevel);
                 setCategoriesFlat(
                     flatCats.map(c => ({
                         id: c.id,
@@ -524,7 +523,7 @@ ${selectedAddress.country || ""}
                     }))
                 );
 
-                const enrichedItems = itemRes.data.data.map(item => {
+                const enrichedItems = (itemRes.data?.data || []).filter(Boolean).map(item => {
                     const cat = flatCats.find(c => c.id === item.category_id);
                     return { ...item, category_name: cat?.name || 'Uncategorized' };
                 });
@@ -595,7 +594,7 @@ ${selectedAddress.country || ""}
                     }
                 );
 
-                const allItems = itemRes.data.data || [];
+                const allItems = (itemRes.data?.data || []).filter(Boolean);
                 const uniqueKeyToItemMap = new Map();
                 allItems.forEach(item => {
                     const existing = uniqueKeyToItemMap.get(item.id);
@@ -1627,24 +1626,27 @@ ${selectedAddress.country || ""}
             await deleteDraftFromDB(selectedTable, clientId, token);
             await fetchTables();
 
-            // Enrich items for KOT with real category_id from menu data
-            const enrichedForKOT = itemsToPrintKOT.map(ci => {
-                if (ci.category_id) return ci;
-                const mi = menuItems.find(m => Number(m.id) === Number(ci.id));
-                return { ...ci, category_id: mi?.category_id || null };
-            });
-            const tableObj = tables.find(t => t.id.toString() === selectedTable);
-            printKOT({
-                counterTree,
-                categoriesFlat,
-                itemsToPrint: enrichedForKOT,
-                meta: {
-                    tableNumber: tableObj?.table_number || selectedTable,
-                    orderMode,
-                    dineinOrderId: activeDineinOrderId,
-                    timestamp: new Date(),
-                },
-            });
+            // KOT is not printed for the super user login
+            if (!screenIds?.includes('super_user_v1')) {
+                // Enrich items for KOT with real category_id from menu data
+                const enrichedForKOT = itemsToPrintKOT.map(ci => {
+                    if (ci.category_id) return ci;
+                    const mi = menuItems.find(m => Number(m.id) === Number(ci.id));
+                    return { ...ci, category_id: mi?.category_id || null };
+                });
+                const tableObj = tables.find(t => t.id.toString() === selectedTable);
+                printKOT({
+                    counterTree,
+                    categoriesFlat,
+                    itemsToPrint: enrichedForKOT,
+                    meta: {
+                        tableNumber: tableObj?.table_number || selectedTable,
+                        orderMode,
+                        dineinOrderId: activeDineinOrderId,
+                        timestamp: new Date(),
+                    },
+                });
+            }
 
             setCart([]);
             setActiveOrderId(null);
@@ -1653,7 +1655,7 @@ ${selectedAddress.country || ""}
             setCurrentBatchTimestamp(null);
             setHasNewItems(false);
             setCustomerDetails(prev => ({ ...prev, customer_id: '', contact_phone: '' }));
-            setSelectedAddressId('');
+            setSelectedAddressId(customerAddresses.length ? String(customerAddresses[0].id) : '');
             if (screenIds?.includes('super_user_v1')) {
                 setCurrentView('order');
                 setShowCart(true);
@@ -1682,7 +1684,6 @@ ${selectedAddress.country || ""}
     const confirmClearCart = async () => {
         await deleteDraftFromDB(selectedTable, clientId, token);
         setCart([]);
-        setSelectedTable('');
         setShowCart(false);
         setShowClearConfirm(false);
         setActiveOrderId(null);
