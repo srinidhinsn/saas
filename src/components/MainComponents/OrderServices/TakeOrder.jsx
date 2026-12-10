@@ -49,6 +49,7 @@ import {
 // ─────────────────────────────────────────────────────────────────────────────
 // TakeOrder — main component
 // ─────────────────────────────────────────────────────────────────────────────
+
 const normStatus = (s) => {
   const v = (s || '').toLowerCase().trim();
   return v === 'available' ? 'vacant' : v;
@@ -56,10 +57,13 @@ const normStatus = (s) => {
 const isOccupiedStatus = (s) => ['occupied', 'served'].includes(normStatus(s));
 
 
-const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
+const TakeOrder = ({ clientId, token, onOrderUpdate, realm, customerMode = false, qrToken = null }) => {
+  const [qrReady, setQrReady] = useState(!customerMode);
+  const [orderSent, setOrderSent] = useState(false);
+  const [qrError, setQrError] = useState('');
 
   // ── View ──────────────────────────────────────────────────────────────────
-  const [currentView, setCurrentView] = useState('floor');
+  const [currentView, setCurrentView] = useState(customerMode ? 'order' : 'floor');
   const [orderMode, setOrderMode] = useState('dinein');
 
   // ── Remote data ───────────────────────────────────────────────────────────
@@ -137,6 +141,7 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
   const isMobile = window.matchMedia('(max-width: 1024px)').matches;
 
   const [pendingPackagingItems, setPendingPackagingItems] = useState([]);
+  const [orderSentMsg, setOrderSentMsg] = useState('');
 
   // const [takeawaySections, setTakeawaySections] = useState([]);
   const [zoneConfigId, setZoneConfigId] = useState(null);
@@ -155,6 +160,7 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
     ),
     [tables, takeawayTables, walkinTables, deliveryTables]
   );
+
   const [floorStatusFilter, setFloorStatusFilter] = useState('all');
 
   const floorCounts = useMemo(() => ({all: dineinOnlyTables.length,vacant: dineinOnlyTables.filter(t => normStatus(t.status) === 'vacant').length,
@@ -167,6 +173,7 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
           return dineinOnlyTables.filter(t => isOccupiedStatus(t.status));
         return dineinOnlyTables;
   }, [dineinOnlyTables, floorStatusFilter]);
+  
   const switchToDineIn = () => {
     setOrderMode('dinein');
     syncPackagingForOrderMode('dinein');
@@ -213,11 +220,12 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
     loading,
     refetch: fetchData,
   } = useMenuData({
-    clientId,
+    clientId: customerMode && !qrReady ? null : clientId,
     token,
     menuConfig,
     zoneConfigId,
-    includeAllRaw: true,
+    includeAllRaw: !customerMode,
+    qrToken,
   });
   const [availabilityMap, setAvailabilityMap] = useState({});
   const [pendingStockConfirm, setPendingStockConfirm] = useState(null);
@@ -241,7 +249,7 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
   // Draft helpers
   // ─────────────────────────────────────────────────────────────────────────
   const { counterTree } = useCounterTree({
-    clientId,
+    clientId: customerMode ? null : clientId,
     token,
   });
   
@@ -250,7 +258,7 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
     takeawaySections,
     zones,
   } = useZoneConfig({
-    clientId,
+    clientId: customerMode ? null : clientId,
     token,
     takeawayRootEnv: menuConfig?.takeawayTableRoot,
   });
@@ -261,6 +269,7 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
   } = useDietaryTypes({
     clientId,
     token,
+    qrToken
   });
   
   const {
@@ -268,6 +277,7 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm }) => {
   } = useTimings({
     clientId,
     token,
+    qrToken
   });
   const handleSaveDraft = useCallback(async () => {
     if (!selectedTable || cart.length === 0) {
@@ -586,12 +596,27 @@ const syncDeliveryChargeForOrderMode = (newMode) => {
   // ─────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
+  if (!customerMode) return;
+  axios.get(`${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/qr/${qrToken}/table`)
+    .then(r => {
+      const t = { ...r.data, table_number: r.data.name };
+      setTables([t]);
+      setSelectedTable(String(t.id));
+      setDineinTableId(String(t.id));
+      setZoneConfigId(t.config_id || null);
+      setOrderMode('dinein');
+      setQrReady(true);
+    })
+    .catch(() => setQrError('This QR code is not valid.'));
+}, [customerMode, clientId, qrToken]);
+
+  useEffect(() => {
     window.history.replaceState({ view: 'floor' }, '');
   }, []);
 
   useEffect(() => {
     const onBack = (e) => {
-      if (currentView === 'order') {
+      if (currentView === 'order' && !customerMode) {
         e.preventDefault();
         goToFloor();
       }
@@ -653,6 +678,7 @@ const handleWalkInSelect = async () => {
     if (!token || !clientId) return;
   
     const fetchUsernameAndAddresses = async () => {
+      if (!token || !clientId || customerMode) return;
       try {
         const userId = getUserIdFromToken(token);
         if (!userId) return;
@@ -850,7 +876,13 @@ const handleWalkInSelect = async () => {
           return [mainEntry, ...addonEntries];
         });
   
-        setCart(restoredCart);
+        const fixedCart = relinkCartItemsToParents(
+  restoredCart.map(ci => {
+    const k = ci.frontend_unique_key || '';
+    return (k.startsWith('main_') || k.startsWith('addon_')) ? { ...ci, discount: 0 } : ci;  // QR prices are already discounted
+  })
+);
+setCart(fixedCart);
         setHasNewItems(true);
         setDraftSavedAt(Date.now());
   
@@ -1039,7 +1071,7 @@ const handleWalkInSelect = async () => {
     goToFloor();
   };
   const initializeTakeOrder = useCallback(async () => {
-    if (!clientId || !token) return;
+    if (!clientId || !token || customerMode) return;
   
     try {
       await Promise.all([
@@ -1603,8 +1635,38 @@ const buildOrderPayload = (items) =>
 
     const NON_DINEIN_MODES = ['takeaway', 'walkin', 'delivery'];
 
+  const placeQrOrder = async () => {
+  if (isPlacingRef.current || cart.length === 0) return;
+  isPlacingRef.current = true;
+  setIsPlacingOrder(true);
+  try {
+    const isChild = i => (i.frontend_unique_key || '').startsWith('cchild_');
+    const parents = cart.filter(i => !i.parent_item_key && !isChild(i));
+    const res = await axios.post(
+      `${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/qr/${qrToken}/order`,
+      { items: parents.map(p => ({
+          item_id: p.id,
+          quantity: p.quantity,
+          addon_ids: cart.filter(a => a.parent_item_key === p.frontend_unique_key && !isChild(a)).map(a => a.id),
+      })) }
+      
+    );
+    setCart([]); setShowCart(false); setHasNewItems(false); setOrderSent(true);
+    setOrderSentMsg(res.data?.added_to_running_order
+  ? '✅ Added to your running order. The kitchen has it.'
+  : '✅ Order sent! Staff will confirm it shortly.');
+  } catch (e) {
+    toast.error(e?.response?.data?.detail || 'Could not send the order');
+  } finally {
+    isPlacingRef.current = false;
+    setIsPlacingOrder(false);
+  }
+};
+
+
 const handlePlaceOrderClick = () => {
   if (isPlacingRef.current || !canPlaceOrder) return;
+  if (customerMode) { placeQrOrder(); return; }
   if (orderMode === 'delivery' && !customerDetails.shipping_address?.trim()) {
     toast.error('Please enter a delivery address');
     return;
@@ -1922,7 +1984,7 @@ const finalizePaidOrder = async () => {
   };
   
   useEffect(() => {
-    if (clientId && token) {
+    if (clientId && token && !customerMode) {
       fetchUniqueCustomers();
     }
   }, [clientId, token]);
@@ -1936,6 +1998,7 @@ const finalizePaidOrder = async () => {
   };
 
   const confirmClearCart = async () => {
+    if (customerMode) { setCart([]); setShowClearConfirm(false); return; }
     await deleteDraftFromDB(selectedTable, clientId, token);
     paymentDraftRef.current = null;
     setCart([]);
@@ -2120,6 +2183,21 @@ const handleBillFromCart = async () => {
     const q = (searchQuery || '').trim().toLowerCase();
     let items = menuItems;
 
+    if (customerMode) {
+  const hidden = (cid) => {
+    const seen = new Set(); let cur = cid;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const c = categoriesFlat.find(x => x.id === cur);
+      const s = `${c?.id || ''} ${c?.name || ''}`.toLowerCase();
+      if (s.includes('addon') || s.includes('add-on') || s.includes('packaging') || s.includes('delivery charge')) return true;
+      cur = c?.parentId ?? null;
+    }
+    return false;
+  };
+  items = items.filter(i => !hidden(i.category_id));
+}
+
     // ── 1. Timing filter — skip entirely if timings not loaded yet ──
     if (timingOptions.length > 0) {
       items = items.filter(item => isItemActive(item.slug));
@@ -2146,7 +2224,7 @@ const handleBillFromCart = async () => {
       (i.category_name || '').toLowerCase().includes(q) ||
       String(i.code || '').toLowerCase().includes(q)
     );
-  }, [menuItems, selectedCategoryId, searchQuery, selectedDietary, timingOptions, isItemActive, getCategoryAndChildrenIds]);
+  }, [menuItems, selectedCategoryId, searchQuery, selectedDietary, timingOptions, customerMode, categoriesFlat, isItemActive, getCategoryAndChildrenIds]);
 
   const oldItems = cart.filter(i => !i.is_new_item || i.saved_sub_order);
   const newItems = cart.filter(i => i.is_new_item && !i.saved_sub_order);
@@ -2177,7 +2255,7 @@ const handleBillFromCart = async () => {
       {/* ══════════════ FLOOR VIEW ══════════════ */}
       {currentView === 'floor' && (
         <TableReservation
-          tables={floorTables}
+        tables={floorTables}
           statusFilter={floorStatusFilter}
           onStatusFilterChange={setFloorStatusFilter}
           statusCounts={floorCounts}
@@ -2236,12 +2314,14 @@ const handleBillFromCart = async () => {
                 {/* Top controls */}
                 <div className="space-y-2 mb-2">
                   <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full min-w-0">
+                    {!customerMode && ( 
                     <button
                       onClick={handleBackToTables}
                       className="ui-btn w-9 px-0 flex-shrink-0"
                     >
                       <ArrowLeft size={20} />
                     </button>
+                    )}
 
                     {/* Dietary type pills */}
                     <div className="flex gap-1.5 overflow-x-auto flex-1 min-w-0 whitespace-nowrap py-1">
@@ -2390,7 +2470,7 @@ const handleBillFromCart = async () => {
                         {orderMode === 'dinein' && (
   selectedTable ? (
     <button
-      onClick={() => !activeOrderId && setShowDineinPicker(true)}
+      onClick={() => !activeOrderId && !customerMode && setShowDineinPicker(true)}
       className="font-bold text-body text-brand-dark"
     >
       {tables.find(t => t.id.toString() === selectedTable)?.table_number}
@@ -2454,7 +2534,7 @@ const handleBillFromCart = async () => {
                     </div>
 
                     {/* Dine-in / Takeaway toggle */}
-                  {['dinein', 'takeaway'].includes(orderMode) && (
+                  {!customerMode && ['dinein', 'takeaway'].includes(orderMode) && (
                       <div className="mt-3">
                           <div className="ui-toggle w-full">
                                <button onClick={switchToDineIn}
@@ -2539,13 +2619,16 @@ const handleBillFromCart = async () => {
                             {isPlacingOrder ? 'Placing...' : 'Place Order'}
                           </button>
 
+                          {!customerMode && (
                           <button
                             onClick={handleBillFromCart}
                             className="ui-btn gap-1"
                           >
                             <FileText size={16} /> Bill
                           </button>
+                          )}
 
+                          {!customerMode && (
                           <button
                             onClick={handleSaveDraft}
                             disabled={cart.length === 0}
@@ -2557,6 +2640,7 @@ const handleBillFromCart = async () => {
                           >
                             <Save size={15} /> Save
                           </button>
+                          )}
 
                           <button
                             onClick={handleClearCart}
@@ -2612,7 +2696,7 @@ const handleBillFromCart = async () => {
                 {orderMode === 'dinein' && (
   selectedTable ? (
     <button
-      onClick={() => !activeOrderId && setShowDineinPicker(true)}
+      onClick={() => !activeOrderId && !customerMode && setShowDineinPicker(true)}
       className="font-bold text-body text-brand-dark"
     >
       {tables.find(t => t.id.toString() === selectedTable)?.table_number}
@@ -2745,13 +2829,16 @@ const handleBillFromCart = async () => {
                   {isPlacingOrder ? 'Placing...' : 'Place Order'}
                 </button>
 
+                {!customerMode && (
                 <button
                   onClick={handleBillFromCart}
                   className="ui-btn gap-1"
                 >
                   <FileText size={16} /> Bill
                 </button>
+                )}
 
+                {!customerMode && (
                 <button
                   onClick={handleSaveDraft}
                   disabled={cart.length === 0}
@@ -2762,6 +2849,7 @@ const handleBillFromCart = async () => {
                 >
                   <Save size={15} /> Save
                 </button>
+                )}
 
                 <button
                   onClick={handleClearCart}
