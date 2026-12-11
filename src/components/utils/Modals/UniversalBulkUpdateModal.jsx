@@ -23,7 +23,10 @@ const UniversalBulkUpdateModal = ({
   handleBulkDelete,
   addonSubcategories, // ✅ Addon subcategories
   allAddonItems, // ✅ All addon items
-
+  categoryOptions,
+  getItemMeta,
+  dietaryChoices,
+  timingChoices,
   // Table-specific props (Bulk Update)
   tables,
   bulkUpdateSearch,
@@ -51,6 +54,7 @@ const UniversalBulkUpdateModal = ({
   const [loadingConfigs, setLoadingConfigs] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [bulkSearch, setBulkSearch] = useState('');
   const fetchStatuses = async () => {
     try {
       const res = await axios.get(
@@ -221,17 +225,28 @@ const UniversalBulkUpdateModal = ({
       }
     }
   }, [selectedRows, globalAddons, modalType]);
-
+  const visibleItems = React.useMemo(() => {
+    const list = filteredItems || [];
+    const q = bulkSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(item =>
+      (item.name || '').toLowerCase().includes(q) ||
+      String(item.code ?? '').toLowerCase().includes(q)
+    );
+  }, [filteredItems, bulkSearch]);
+  
+  const allVisibleSelected =
+    visibleItems.length > 0 && visibleItems.every(i => selectedRows.includes(i.id));
   // Menu: Toggle all selection
   const toggleSelectAll = () => {
-    if (modalType === 'menu') {
-      if (!selectAllChecked) {
-        setSelectedRows(filteredItems.map(item => item.id));
-        setSelectAllChecked(true);
-      } else {
-        setSelectedRows([]);
-        setSelectAllChecked(false);
-      }
+    if (modalType !== 'menu') return;
+    const visibleIds = visibleItems.map(i => i.id);
+    if (allVisibleSelected) {
+      setSelectedRows(selectedRows.filter(id => !visibleIds.includes(id)));
+      setSelectAllChecked(false);
+    } else {
+      setSelectedRows([...new Set([...selectedRows, ...visibleIds])]);
+      setSelectAllChecked(true);
     }
   };
 
@@ -283,6 +298,7 @@ const UniversalBulkUpdateModal = ({
       setShowItemAddonPopup(false);
       setCurrentEditingItemId(null);
       setShowDeleteConfirm(false);
+      setBulkSearch('');
     } else if (modalType === 'table') {
       setSelectedUpdateTables([]);
       setBulkUpdateData({});
@@ -331,7 +347,73 @@ const UniversalBulkUpdateModal = ({
       Number(item.availability) === 0
         ? "bg-state-occupied-bg text-state-occupied border-state-occupied/30"
         : "bg-state-vacant-bg text-state-vacant border-state-vacant/30";
-
+        const normKey = (s) => String(s || '').toLowerCase().replace(/[-_\s]/g, '');
+        const timingKey = (t) => String(typeof t === 'string' ? t : (t?.name ?? t?.label ?? t?.id ?? '')).toLowerCase();
+        const timingLabel = (t) => (typeof t === 'string' ? t : (t?.name ?? t?.label ?? t?.id ?? ''));
+        const catLabel = (id) => categoryOptions?.find(c => c.id === id)?.label || '-';
+        
+        const bulkApply = (field, value) => {
+          if (selectedRows.length === 0) return;
+          const updated = { ...bulkEditData };
+          selectedRows.forEach(id => { updated[id] = { ...(updated[id] || {}), [field]: value }; });
+          setBulkEditData(updated);
+        };
+        
+        const toggleTiming = (item, editData, key) => {
+          const cur = editData.availability_time ?? getItemMeta(item).timings;
+          const next = cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key];
+          updateBulkEditData(item.id, 'availability_time', next);
+        };
+        
+        const renderCategory = (item, editData) => {
+          const meta = getItemMeta(item);
+          const value = editData.category_id ?? meta.categoryId ?? '';
+          return (
+            <select value={value} onChange={e => updateBulkEditData(item.id, 'category_id', e.target.value)} className={inputBase}>
+              {!categoryOptions?.some(c => c.id === value) && <option value={value}>{value || 'Select'}</option>}
+              {categoryOptions?.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          );
+        };
+        
+        const renderDietary = (item, editData) => {
+          const meta = getItemMeta(item);
+          const value = editData.dietary_type ?? meta.dietary ?? '';
+          return (
+            <select value={value} onChange={e => updateBulkEditData(item.id, 'dietary_type', e.target.value)} className={inputBase}>
+              <option value="">None</option>
+              {(dietaryChoices || []).map(d => <option key={normKey(d)} value={normKey(d)}>{d}</option>)}
+            </select>
+          );
+        };
+        
+        const renderTimings = (item, editData) => {
+          const current = editData.availability_time ?? getItemMeta(item).timings;
+          return (
+            <div className="flex flex-wrap gap-1">
+              {(timingChoices || []).map(t => {
+                const key = timingKey(t);
+                const on = current.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleTiming(item, editData, key)}
+                    className={`px-2 py-0.5 rounded-badge text-micro font-bold border transition-colors ${
+                      on ? 'bg-brand text-text-white border-brand' : 'bg-surface text-ink-muted border-brand-line hover:bg-brand-light'
+                    }`}
+                  >
+                    {timingLabel(t)}
+                  </button>
+                );
+              })}
+              {current.length > 0 && (
+                <button type="button" onClick={() => updateBulkEditData(item.id, 'availability_time', [])}
+                  className="px-2 py-0.5 text-micro text-ink-muted underline">All day</button>
+              )}
+            </div>
+          );
+        };
     return (
       <>
         <div className="ui-backdrop font-sans">
@@ -400,14 +482,55 @@ const UniversalBulkUpdateModal = ({
                     : 'Pick add-ons first then items, or items first then add-ons.'}
               </p>
             </div>
-
+<div className="px-4 sm:px-6 py-3 bg-brand-tint border-b border-brand-line shrink-0">
+  <p className="text-micro font-bold uppercase tracking-wide text-brand-dark mb-2">Apply to all selected items</p>
+  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+    <select disabled={selectedRows.length === 0} defaultValue="" className={inputBase}
+      onChange={e => { if (e.target.value) { bulkApply('category_id', e.target.value); e.target.value = ''; } }}>
+      <option value="">Set category…</option>
+      {categoryOptions?.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+    </select>
+    <select disabled={selectedRows.length === 0} defaultValue="" className={inputBase}
+      onChange={e => { if (e.target.value) { bulkApply('dietary_type', e.target.value === '__none' ? '' : e.target.value); e.target.value = ''; } }}>
+      <option value="">Set dietary type…</option>
+      <option value="__none">None</option>
+      {(dietaryChoices || []).map(d => <option key={normKey(d)} value={normKey(d)}>{d}</option>)}
+    </select>
+    <input type="number" step="0.01" min="0" max="100" disabled={selectedRows.length === 0}
+      placeholder="Set discount %" className={inputBase}
+      onChange={e => bulkApply('discount', e.target.value)} />
+  </div>
+</div>
+{/* SEARCH */}
+<div className="px-4 sm:px-6 py-3 border-b border-line bg-canvas shrink-0">
+  <div className="relative w-full sm:max-w-sm">
+    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-muted pointer-events-none" />
+    <input
+      type="text"
+      value={bulkSearch}
+      onChange={e => setBulkSearch(e.target.value)}
+      placeholder="Search by name or code..."
+      className="ui-input"
+    />
+    {bulkSearch && (
+      <button
+        type="button"
+        onClick={() => setBulkSearch('')}
+        aria-label="Clear search"
+        className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-brand-dark"
+      >
+        <X className="h-4 w-4" />
+      </button>
+    )}
+  </div>
+</div>
             {/* ACTION BAR */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-6 py-3 border-b border-line bg-canvas shrink-0">
               <label className="flex items-center justify-between sm:justify-start gap-3 cursor-pointer select-none">
                 <span className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={selectAllChecked}
+                    checked={allVisibleSelected}
                     onChange={toggleSelectAll}
                     className={checkBase}
                   />
@@ -465,29 +588,31 @@ const UniversalBulkUpdateModal = ({
 
               {/* DESKTOP TABLE */}
               <div className="hidden md:block overflow-x-auto rounded-panel border border-line bg-surface shadow-panel">
-                <table className="w-full border-collapse min-w-[1000px]">
+                <table className="w-full border-collapse min-w-[1500px]">
                   <thead className="sticky top-0 z-10">
                     <tr className="border-b border-brand-line">
                       <th className={`${thBase} w-10`}>
                         <input
                           type="checkbox"
-                          checked={selectAllChecked}
+                          checked={allVisibleSelected}
                           onChange={toggleSelectAll}
                           className={checkBase}
                         />
                       </th>
                       <th className={thBase}>Name</th>
-                      <th className={thBase}>Description</th>
+                      <th className={thBase}>Code</th>
+                      <th className={thBase}>Category</th>
+                      <th className={thBase}>Dietary</th>
                       <th className={thBase}>Price</th>
                       <th className={thBase}>Discount</th>
                       <th className={thBase}>Zone Price</th>
-                      <th className={thBase}>Code</th>
-                      <th className={thBase}>Availability</th>
+                      <th className={thBase}>Qty</th>
+                      <th className={thBase}>Timing</th>
                       <th className={thBase}>Add-ons</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredItems.map((item, index) => {
+                    {visibleItems.map((item, index) => {
                       const isSelected = selectedRows.includes(item.id);
                       const editData = bulkEditData[item.id] || {};
                       const currentAddons =
@@ -516,33 +641,20 @@ const UniversalBulkUpdateModal = ({
                           </td>
 
                           <td className="px-3 py-2.5 min-w-[160px]">
-                            {isSelected ? (
-                              <input
-                                type="text"
-                                value={editData.name !== undefined ? editData.name : item.name}
-                                onChange={e => updateBulkEditData(item.id, 'name', e.target.value)}
-                                className={inputBase}
-                                placeholder="Item name"
-                              />
-                            ) : (
-                              <span className="text-ui font-semibold text-ink">{item.name}</span>
-                            )}
+                             <span className="text-ui font-semibold text-ink">{item.name}</span>
                           </td>
 
+                          <td className="px-3 py-2.5 w-28">
+                            <span className="text-ui text-ink-soft">{item.code ?? '-'}</span>
+                          </td>
                           <td className="px-3 py-2.5 min-w-[180px]">
-                            {isSelected ? (
-                              <input
-                                type="text"
-                                value={editData.description !== undefined ? editData.description : item.description ?? ''}
-                                onChange={e => updateBulkEditData(item.id, 'description', e.target.value)}
-                                className={inputBase}
-                                placeholder="Description"
-                              />
-                            ) : (
-                              <span className="text-ui text-ink-muted truncate block max-w-[220px]">
-                                {item.description || '-'}
-                              </span>
-                            )}
+                              {isSelected ? renderCategory(item, editData)
+                                           : <span className="text-ui text-ink-muted">{catLabel(getItemMeta(item).categoryId)}</span>}
+                          </td>
+                          <td className="px-3 py-2.5 min-w-[130px]">
+                              {isSelected ? renderDietary(item, editData)
+                                           : <span className="text-ui text-ink-muted">
+                                           {(dietaryChoices || []).find(d => normKey(d) === getItemMeta(item).dietary) || '-'}</span>}
                           </td>
 
                           <td className="px-3 py-2.5 w-28">
@@ -623,21 +735,8 @@ const UniversalBulkUpdateModal = ({
                             )}
                           </td>
 
-                          <td className="px-3 py-2.5 w-32">
-                            {isSelected ? (
-                              <input
-                                type="text"
-                                value={editData.code !== undefined ? editData.code : item.code ?? ''}
-                                onChange={e => updateBulkEditData(item.id, 'code', e.target.value)}
-                                className={inputBase}
-                                placeholder="Code"
-                              />
-                            ) : (
-                              <span className="text-ui text-ink-soft">{item.code ?? '-'}</span>
-                            )}
-                          </td>
 
-                          <td className="px-3 py-2.5 min-w-[150px]">
+                          <td className="px-2 py-2 min-w-[100px]">
                             {isSelected ? (
                               <div className="flex items-center gap-2">
                                 <input
@@ -648,7 +747,7 @@ const UniversalBulkUpdateModal = ({
                                   className={`${inputBase} !w-20`}
                                   placeholder="0"
                                 />
-                                <div className="flex flex-col gap-1">
+                                {/* <div className="flex flex-col gap-1">
                                   <button
                                     type="button"
                                     onClick={() => updateBulkEditData(item.id, 'availability', 0)}
@@ -663,13 +762,18 @@ const UniversalBulkUpdateModal = ({
                                   >
                                     ✓ On
                                   </button>
-                                </div>
+                                </div> */}
                               </div>
                             ) : (
                               <span className={`text-micro font-bold px-2 py-1 rounded-badge border ${availabilityBadge(item)}`}>
                                 {Number(item.availability) === 0 ? 'Off' : item.availability ?? '—'}
                               </span>
                             )}
+                          </td>
+                          <td className="px-3 py-2.5 min-w-[200px]">
+                              {isSelected ? renderTimings(item, editData): <span className="text-ui-sm text-ink-muted">
+                                           {getItemMeta(item).timings.length ? getItemMeta(item).timings.join(', ') : 'All day'}
+                              </span>}
                           </td>
 
                           <td className="px-3 py-2.5 w-36">
@@ -699,7 +803,7 @@ const UniversalBulkUpdateModal = ({
 
               {/* MOBILE CARDS (sibling of the table, so they actually render on small screens) */}
               <div className="md:hidden space-y-2.5">
-                {filteredItems.map(item => {
+                {visibleItems.map(item => {
                   const isSelected = selectedRows.includes(item.id);
                   const editData = bulkEditData[item.id] || {};
                   const currentAddons =
@@ -727,6 +831,7 @@ const UniversalBulkUpdateModal = ({
                         <div className="flex-1 min-w-0">
                           <p className="font-bold text-brand-dark text-ui truncate">{item.name}</p>
                           <p className="text-ui-sm text-ink-muted truncate">{item.description || '—'}</p>
+                          <p className="text-micro text-ink-muted truncate">Code: {item.code ?? '-'}</p>
                         </div>
                         <div className="text-right shrink-0">
                           <p className="text-ui font-bold text-brand-dark">₹{item.unit_price}</p>
@@ -756,26 +861,6 @@ const UniversalBulkUpdateModal = ({
                       {/* Edit fields when selected */}
                       {isSelected && (
                         <div className="px-3 pb-3 pt-3 space-y-3 border-t border-brand-line">
-                          <div>
-                            <label className={labelBase}>Name</label>
-                            <input
-                              type="text"
-                              value={editData.name !== undefined ? editData.name : item.name}
-                              onChange={e => updateBulkEditData(item.id, 'name', e.target.value)}
-                              className={inputBase}
-                            />
-                          </div>
-
-                          <div>
-                            <label className={labelBase}>Description</label>
-                            <input
-                              type="text"
-                              value={editData.description !== undefined ? editData.description : item.description ?? ''}
-                              onChange={e => updateBulkEditData(item.id, 'description', e.target.value)}
-                              className={inputBase}
-                            />
-                          </div>
-
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label className={labelBase}>Base Price</label>
@@ -799,33 +884,28 @@ const UniversalBulkUpdateModal = ({
                                 placeholder="0.00"
                               />
                             </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className={labelBase}>Code</label>
-                              <input
-                                type="text"
-                                value={editData.code !== undefined ? editData.code : item.code ?? ''}
-                                onChange={e => updateBulkEditData(item.id, 'code', e.target.value)}
-                                className={inputBase}
-                                placeholder="Item code"
-                              />
+                              <label className={labelBase}>Category</label>
+                                     {renderCategory(item, editData)}
                             </div>
                             <div>
+                              <label className={labelBase}>Dietary Type</label>
+                                     {renderDietary(item, editData)}
+                            </div>
+                            <div className="col-span-2">
+                              <label className={labelBase}>Availability Time</label>
+                                     {renderTimings(item, editData)}
+                            </div>
+                          </div>
+                          <div>
                               <label className={labelBase}>Availability</label>
-                              <input
-                                type="number"
-                                min="0"
-                                value={editData.availability !== undefined ? editData.availability : item.availability ?? ''}
-                                onChange={e => updateBulkEditData(item.id, 'availability', e.target.value)}
-                                className={inputBase}
-                                placeholder="0"
-                              />
-                            </div>
+                                    <input type="number" min="0"
+                                           value={editData.availability !== undefined ? editData.availability : item.availability ?? ''}
+                                           onChange={e => updateBulkEditData(item.id, 'availability', e.target.value)}
+                                           className={inputBase}placeholder="0"/>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2">
+                          {/* <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
                               onClick={() => updateBulkEditData(item.id, 'availability', 0)}
@@ -840,7 +920,7 @@ const UniversalBulkUpdateModal = ({
                             >
                               ✓ Mark On
                             </button>
-                          </div>
+                          </div> */}
 
                           {configs.length > 0 && (
                             <div>

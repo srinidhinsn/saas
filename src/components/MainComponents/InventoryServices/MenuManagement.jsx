@@ -839,135 +839,161 @@ const getAllDescendantCategoryIds = (categoryId, categoryTree) => {
       console.error('Error deleting items:', error);
     }
   };
-
+  const normKey = (s) => String(s || '').toLowerCase().replace(/[-_\s]/g, '');
+  const timingKeyOf = (t) =>
+    String(typeof t === 'string' ? t : (t?.name ?? t?.label ?? t?.id ?? '')).toLowerCase();
+  
+  // Leaf categories with a readable path, for the bulk category dropdown
+  const categoryOptions = React.useMemo(() => {
+    const parentIds = new Set(categoriesFlat.map(c => c.parentId ?? c.parent_id).filter(Boolean));
+    const pathOf = (cat) => {
+      const names = [];
+      let cur = cat;
+      const visited = new Set();
+      while (cur && !visited.has(cur.id)) {
+        visited.add(cur.id);
+        names.unshift(cur.name);
+        cur = categoriesFlat.find(c => c.id === (cur.parentId ?? cur.parent_id));
+      }
+      return names.slice(1).join(' › ') || cat.name; // drop root
+    };
+    return categoriesFlat
+      .filter(c => !parentIds.has(c.id))
+      .map(c => ({ id: c.id, label: pathOf(c) }));
+  }, [categoriesFlat]);
+  
+  // Current category / dietary / timings of an item (same parsing as handleItemClick)
+  const getBulkMeta = (item) => {
+    const categoryId =
+      categoriesFlat.find(c => c.id === item.category_id)?.id
+      ?? categoriesFlat.find(c => c.name.toLowerCase() === String(item.category_id || '').toLowerCase())?.id
+      ?? item.category_id;
+  
+    const slug = item.slug || '';
+    const idx = slug.lastIndexOf('__');
+    const raw = idx !== -1 ? slug.slice(idx + 2).toLowerCase() : '';
+    const dietaryKeys = new Set(dietaryOptions.map(normKey));
+    const timings = raw.split('+').filter(Boolean)
+      .filter(t => t !== 'unavailable' && t !== 'allday' && !dietaryKeys.has(t));
+  
+    return {
+      categoryId,
+      dietary: getDietaryFromSlug({ ...item, category_id: categoryId }, dietaryOptions) || '',
+      timings,
+    };
+  };
+  
+  const buildItemSlug = ({ categoryId, name, dietary, timings, unavailable }) => {
+    const parts = [];
+    let currentId = categoryId;
+    const visited = new Set();
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const cat = categoriesFlat.find(c => c.id === currentId);
+      if (!cat) break;
+      parts.unshift(toSlugSegment(cat.name));
+      currentId = cat.parentId ?? cat.parent_id ?? null;
+    }
+    const base = [...parts, toSlugSegment(name)].filter(Boolean).join('_');
+    if (unavailable) return `${base}__unavailable`;
+    const suffix = [normKey(dietary), ...(timings || [])].filter(Boolean);
+    return suffix.length ? `${base}__${suffix.join('+')}` : base;
+  };
 // Find and replace the entire handleBulkUpdate function:
 const handleBulkUpdate = async () => {
   if (selectedRows.length === 0) return;
-  const proposedCodes = new Map(); 
-  for (const id of selectedRows) {
-    const edited = bulkEditData[id] || {};
-    const baseItem = menuItems.find(
-      item => item.id === id && (item.zone_config_id === 0 || item.zone_config_id === null)
-    );
-    const finalCode = 'code' in edited ? edited.code : baseItem?.code;
-    const codeStr = String(finalCode ?? '').trim();
-    if (codeStr) proposedCodes.set(id, codeStr);
-  }
-
-  const seenInBatch = new Map();
-  for (const [id, code] of proposedCodes) {
-    if (seenInBatch.has(code) && seenInBatch.get(code) !== id) {
-      const itemA = menuItems.find(i => i.id === id)?.name || id;
-      const itemB = menuItems.find(i => i.id === seenInBatch.get(code))?.name || seenInBatch.get(code);
-      setDuplicateCodeAlert({
-        message: `Code "${code}" is duplicated between "${itemA}" and "${itemB}" in this bulk update. Item codes must be unique — please change one of them, or use item names instead.`
-      });
-      return;
-    }
-    seenInBatch.set(code, id);
-  }
-
-  for (const [id, code] of proposedCodes) {
-    const duplicate = findDuplicateCodeItem(code, id);
-    if (duplicate && !selectedRows.includes(duplicate.id)) {
-      setDuplicateCodeAlert({
-        message: `Code "${code}" is already used by "${duplicate.name}". Item codes must be unique.`
-      });
-      return;
-    }
-  }
-
   if (!window.confirm(`Update ${selectedRows.length} selected item(s)?`)) return;
   menuCache.invalidate(clientId);
+
   try {
     for (const id of selectedRows) {
-      const { dietary_type: ed, zonePrices: zp, ...cleanEditedData } = bulkEditData[id] || {};
-      const baseItem = menuItems.find(item => item.id === id && (item.zone_config_id === 0 || item.zone_config_id === null));
+      const edited = bulkEditData[id] || {};
+      const baseItem = menuItems.find(
+        item => item.id === id && (item.zone_config_id === 0 || item.zone_config_id === null)
+      ) || allMenuItemsRaw.find(
+        item => Number(item.id) === Number(id) && (item.zone_config_id === 0 || item.zone_config_id == null)
+      );
       if (!baseItem) continue;
-      const { dietary_type: od, ...cleanOriginalItem } = baseItem;
 
-      // ✅ Handle slug update when availability changes
-      let updatedSlug = cleanOriginalItem.slug;
-      if ('availability' in cleanEditedData) {
-        const currentSlug = cleanOriginalItem.slug || '';
-        const doubleUnderIdx = currentSlug.lastIndexOf('__');
-        const existingTimingPart = doubleUnderIdx !== -1
-          ? currentSlug.slice(doubleUnderIdx + 2).toLowerCase()
-          : null;
-        const baseSlug = doubleUnderIdx !== -1
-          ? currentSlug.slice(0, doubleUnderIdx)
-          : currentSlug;
+      const meta = getBulkMeta(baseItem);
+      const has = (k) => edited[k] !== undefined;
 
-        if (Number(cleanEditedData.availability) === 0) {
-          updatedSlug = `${baseSlug}__unavailable`;
-        } else {
-          if (existingTimingPart === 'unavailable') {
-            updatedSlug = baseSlug;
-            }
-          }
-          cleanEditedData.slug = updatedSlug;
-        }
+      const finalCategoryId = has('category_id') ? edited.category_id : meta.categoryId;
+      const finalDietary    = has('dietary_type') ? edited.dietary_type : meta.dietary;
+      const finalTimings    = has('availability_time') ? edited.availability_time : meta.timings;
+      const finalAvailability = has('availability')
+        ? (Number(edited.availability) || 0)
+        : (Number(baseItem.availability) || 0);
 
-        const mergedItem = { ...cleanOriginalItem, ...cleanEditedData, client_id: clientId };
+      // Only rebuild the slug if something slug-related was touched
+      const slugTouched = has('category_id') || has('dietary_type') || has('availability_time') || has('availability');
+      const slug = slugTouched
+        ? buildItemSlug({
+            categoryId: finalCategoryId,
+            name: baseItem.name,                 // name is never changed here
+            dietary: finalDietary,
+            timings: finalTimings,
+            unavailable: finalAvailability === 0,
+          })
+        : baseItem.slug;
 
-        // ✅ Update the base record (zone_config_id = 0)
+      // WHITELIST: name, description and code are deliberately NOT taken from `edited`
+      const mergedItem = {
+        ...baseItem,
+        client_id: clientId,
+        updated_by: currentUserId || baseItem.updated_by,
+        category_id: finalCategoryId,
+        slug,
+        availability: finalAvailability,
+        discount: has('discount') ? (Number(edited.discount) || 0) : baseItem.discount,
+        unit_price: has('unit_price') && edited.unit_price !== ''
+          ? parseFloat(edited.unit_price)
+          : baseItem.unit_price,
+        line_item_id: has('line_item_id')
+          ? (edited.line_item_id.length > 0 ? edited.line_item_id : null)
+          : baseItem.line_item_id,
+      };
+      delete mergedItem.dietary_type;
+
+      const zp = edited.zonePrices || {};
+
+      // Base record
+      await axios.post(
+        `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/update`,
+        { ...mergedItem, zone_config_id: 0 },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      // Existing zone variants: sync shared fields, apply zone price if entered
+      const zoneVariants = allMenuItemsRaw.filter(
+        m => Number(m.id) === Number(id) && m.zone_config_id !== 0 && m.zone_config_id !== null
+      );
+      for (const zoneRecord of zoneVariants) {
+        const configId = Number(zoneRecord.zone_config_id);
+        const entered = zp[configId];
+        const finalPrice =
+          entered !== '' && entered !== null && entered !== undefined
+            ? parseFloat(entered)
+            : Number(zoneRecord.unit_price);
+
         await axios.post(
           `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/update`,
-          { ...mergedItem, zone_config_id: 0 },
+          { ...mergedItem, id: Number(id), unit_price: finalPrice, zone_config_id: configId },
           { headers: { Authorization: `Bearer ${token}` } }
         );
-
-        // ✅ Always sync slug + availability to ALL zone variants
-        const zoneVariants = allMenuItemsRaw.filter(
-          m => Number(m.id) === Number(id) && m.zone_config_id !== 0 && m.zone_config_id !== null
-        );
-
-        for (const zoneRecord of zoneVariants) {
-          const configId = Number(zoneRecord.zone_config_id);
-
-          // Zone price: use explicitly entered price if provided, else keep existing
-          const enteredPrice = zp?.[configId];
-          const finalPrice =
-            enteredPrice !== '' && enteredPrice !== null && enteredPrice !== undefined
-              ? parseFloat(enteredPrice)
-              : Number(zoneRecord.unit_price);
-
-          await axios.post(
-            `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/update`,
-            {
-              ...mergedItem,           // carries updated slug + availability
-              id: Number(id),
-              unit_price: finalPrice,
-              zone_config_id: configId,
-            },
-            { headers: { Authorization: `Bearer ${token}` } }
-          );
-        }
-
-        // ✅ Handle any explicitly entered zone prices for zones that don't have a record yet
-        const filledZonePrices = Object.entries(zp || {}).filter(
-          ([, price]) => price !== '' && price !== null && price !== undefined
-        );
-
-        for (const [configId, price] of filledZonePrices) {
-          const alreadyUpdated = zoneVariants.some(
-            m => m.zone_config_id === Number(configId)
-          );
-          if (alreadyUpdated) continue; // already handled above
-
-          // This is a new zone record that doesn't exist yet — create it
-          await axios.post(
-            `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/create`,
-            {
-              ...mergedItem,
-              id: Number(id),
-              unit_price: parseFloat(price),
-              zone_config_id: Number(configId),
-            },
-            { headers: { Authorization: `Bearer ${token}` } }
-          );
-        }
       }
+
+      // Zones without a record yet but with an entered price → create
+      for (const [configId, price] of Object.entries(zp)) {
+        if (price === '' || price === null || price === undefined) continue;
+        if (zoneVariants.some(m => Number(m.zone_config_id) === Number(configId))) continue;
+        await axios.post(
+          `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/create`,
+          { ...mergedItem, id: Number(id), unit_price: parseFloat(price), zone_config_id: Number(configId) },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      }
+    }
 
     await fetchData({ silent: true });
     setShowBulkModal(false);
@@ -1287,7 +1313,8 @@ const handleBulkUpdate = async () => {
                                 setShowModal={setShowBulkModal} modalType="menu" filteredItems={filteredItems} selectedRows={selectedRows} 
                                 setSelectedRows={setSelectedRows} selectAllChecked={selectAllChecked} setSelectAllChecked={setSelectAllChecked}
                                 bulkEditData={bulkEditData} setBulkEditData={setBulkEditData} handleBulkUpdate={handleBulkUpdate} 
-                                handleBulkDelete={handleBulkDelete} addonSubcategories={addonSubcategories} allAddonItems={allAddonItems} />
+                                handleBulkDelete={handleBulkDelete} addonSubcategories={addonSubcategories} allAddonItems={allAddonItems}
+                                categoryOptions={categoryOptions} getItemMeta={getBulkMeta} dietaryChoices={dietaryOptions} timingChoices={timingOptions} />
       <MenuConfigModal  show={showMenuConfig}  onClose={() => setShowMenuConfig(false)}  clientId={clientId}  token={token}/>
     </div>
   );

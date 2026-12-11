@@ -16,12 +16,12 @@ const DIETARY_COLORS = [
   'bg-blue-500',
 ];
 
-export function useDietaryTypes({ clientId, token, enabled = true }) {
+export function useDietaryTypes({ clientId, token, enabled = true, qrToken = null }) {
   const [dietaryOptions, setDietaryOptions] = useState([]);
   const [dietaryColorMap, setDietaryColorMap] = useState({});
 
   const fetch = useCallback(async () => {
-    if (!clientId || !token) return;
+    if (!clientId || (!token && !qrToken)) return;
 
     const cached = menuCache.get('dietaryTypes', clientId);
     if (cached) {
@@ -31,8 +31,10 @@ export function useDietaryTypes({ clientId, token, enabled = true }) {
 
     try {
       const res = await axios.get(
-        `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/inventory/item-types`,
-        { params: { category_id: 'dietary_type' }, headers: { Authorization: `Bearer ${token}` } }
+        qrToken
+          ? `${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/qr/${qrToken}/item-types`
+          : `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/inventory/item-types`,
+        { params: { category_id: 'dietary_type' }, ...(qrToken ? {} : { headers: { Authorization: `Bearer ${token}` } }) }
       );
       const opts = res.data?.data || [];
       setDietaryOptions(opts);
@@ -41,7 +43,7 @@ export function useDietaryTypes({ clientId, token, enabled = true }) {
       console.error('useDietaryTypes fetch failed:', err);
       setDietaryOptions([]);
     }
-  }, [clientId, token]);
+  }, [clientId, token, qrToken]);
 
   // Build color map whenever options change
   useEffect(() => {
@@ -60,11 +62,11 @@ export function useDietaryTypes({ clientId, token, enabled = true }) {
   return { dietaryOptions, dietaryColorMap, refetchDietaryTypes: fetch };
 }
 
-export function useTimings({ clientId, token, enabled = true }) {
+export function useTimings({ clientId, token, enabled = true, qrToken = null }) {
   const [timingOptions, setTimingOptions] = useState([]);
 
   const fetch = useCallback(async () => {
-    if (!clientId || !token) return;
+    if (!clientId || (!token && !qrToken)) return;
 
     const cached = menuCache.get('timings', clientId);
     if (cached) {
@@ -74,8 +76,10 @@ export function useTimings({ clientId, token, enabled = true }) {
 
     try {
       const res = await axios.get(
-        `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/inventory/item-types`,
-        { params: { category_id: 'available_timings' }, headers: { Authorization: `Bearer ${token}` } }
+        qrToken
+          ? `${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/qr/${qrToken}/item-types`
+          : `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/inventory/item-types`,
+        { params: { category_id: 'available_timings' }, ...(qrToken ? {} : { headers: { Authorization: `Bearer ${token}` } }) }
       );
       const parsed = (res.data?.data || []).map(parseTimingString);
       setTimingOptions(parsed);
@@ -84,7 +88,7 @@ export function useTimings({ clientId, token, enabled = true }) {
       console.error('useTimings fetch failed:', err);
       setTimingOptions([]);
     }
-  }, [clientId, token]);
+  }, [clientId, token, qrToken]);
 
   useEffect(() => {
     if (enabled) fetch();
@@ -197,6 +201,7 @@ export function useMenuData({
   menuConfig,
   zoneConfigId = null,
   includeAllRaw = false,  
+  qrToken = null,
 }) {
   const [menuItems, setMenuItems] = useState([]);
   const [allMenuItemsRaw, setAllMenuItemsRaw] = useState([]);
@@ -209,14 +214,14 @@ export function useMenuData({
 
   const refetch = useCallback(async (opts = {}) => {
     const { silent = false, force = false } = opts;
-    if (!clientId || !token || !menuConfig) {
+    if (!clientId || (!token && !qrToken) || !menuConfig) {
       if (!silent) setLoading(false);
       return;
     }
 
     const cacheSlice = `menuData_zone_${zoneConfigId ?? 'all'}`;
 
-    if (!silent && !force) {
+    if (!silent && !force && !qrToken) {
       const cached = menuCache.get(cacheSlice, clientId);
       if (cached) {
         setCategoriesFlat(cached.categoriesFlat);
@@ -234,33 +239,25 @@ export function useMenuData({
     try {
       if (!silent) setLoading(true);
 
-      const requests = [
-        axios.get(
-          `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/read_category?category_id=${menuConfig.root}`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        ),
-        axios.get(
-          `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/read`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            params: {
-              inventory_id: menuConfig.menuInventoryId,
-              ...(zoneConfigId ? { zone_config_id: zoneConfigId } : {}),
-            },
-          }
-        ),
-      ];
+      const INV = qrToken
+        ? `${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/qr/${qrToken}`
+        : `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}`;
+      const authCfg = qrToken ? {} : { headers: { Authorization: `Bearer ${token}` } };
 
+      const requests = [
+        axios.get(`${INV}/menu/read_category?category_id=${menuConfig.root}`, authCfg),
+        axios.get(`${INV}/menu/read`, {
+          ...authCfg,
+          params: {
+            inventory_id: menuConfig.menuInventoryId,
+            ...(zoneConfigId ? { zone_config_id: zoneConfigId } : {}),
+          },
+        }),
+      ];
       if (includeAllRaw) {
-        requests.push(
-          axios.get(
-            `${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/menu/read`,
-            {
-              headers: { Authorization: `Bearer ${token}` },
-              params: { inventory_id: menuConfig.menuInventoryId },
-            }
-          )
-        );
+        requests.push(axios.get(`${INV}/menu/read`, {
+          ...authCfg, params: { inventory_id: menuConfig.menuInventoryId },
+        }));
       }
 
       const [catRes, itemRes, allItemsRes] = await Promise.all(requests);
@@ -339,7 +336,7 @@ export function useMenuData({
       setDieterySubCategories(quickCategories);
 
       // ── Persist to cache ──
-      menuCache.set(cacheSlice, clientId, {
+      if (!qrToken) menuCache.set(cacheSlice, clientId, {
         categoriesFlat: flat,
         menuItems: enriched,
         allMenuItemsRaw: includeAllRaw && allItemsRes
@@ -355,7 +352,7 @@ export function useMenuData({
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [clientId, token, menuConfig, zoneConfigId, includeAllRaw]);
+  }, [clientId, token, menuConfig, zoneConfigId, includeAllRaw, qrToken]);
 
   useEffect(() => { refetch(); }, [refetch]);
 

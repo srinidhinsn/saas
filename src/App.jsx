@@ -20,6 +20,12 @@ import RegisterPage from './components/MainComponents/UserServices/ClientRegiste
 import { useIdleLogout, clearIdleActivity, markIdleActivity } from './components/utils/hooks/useIdleLogout.js';
 import Application from '../src/FrontDesk/Application.jsx'
 import Footer from './components/Constants/Footers/Footer.jsx';
+import TakeOrder from './components/MainComponents/OrderServices/TakeOrder';
+
+const CustomerEntry = () => {
+  const { clientId, token } = useParams();
+  return <TakeOrder customerMode qrToken={token} clientId={clientId} token="qr" />;
+};
 
 const IDLE_TIMEOUT_MS = Number(import.meta.env.VITE_IDLE_TIMEOUT_MS) || 15 * 60 * 1000;
 const getVisibleNav = (token) => {
@@ -56,9 +62,7 @@ const NavigateAfterLogin = ({ authState }) => {
   const location = useLocation();
   const from = location.state?.from;
   const finalClientId = clientId || authState.clientId || 'easyfood';
-  let isSuperUser = false;
-  try { isSuperUser = jwtDecode(authState.token).realm === 'super_user'; } catch {}
-  const specialRoute = isSuperUser ? 'super-user-data' : screenRouteMap[authState.screenId];
+  const specialRoute = screenRouteMap[authState.screenId];
   const visibleNav = getVisibleNav(authState.token);
   const firstAllowedTab = visibleNav[0] || 'home';
   const route = specialRoute || firstAllowedTab;
@@ -303,6 +307,8 @@ if (validToken) {
                 : <LoginWrapper onLoginSuccess={handleLoginSuccess} />
             }
           />
+
+          <Route path="/m/:clientId/:token" element={<CustomerEntry />} />
 
           <Route path="/saas/:clientId/register" element={<RegisterPage/>} />
           <Route path="/saas/:clientId/forgot" element={<div className="p-8">Forgot Password (placeholder)</div>} />
