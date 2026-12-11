@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'react-toastify'
+import emailjs from '@emailjs/browser'
 import ClientIdModal from './ClientIdModal'
 
 // Logo lives in the /public folder
@@ -9,10 +10,17 @@ const logo = '/logo.png'
    EDIT THESE: your contact details and your demo videos
    ===================================================================== */
 const contactInfo = {
-  email: 'prajwalbb3@gmail.com',          // the inbox that receives website emails
+  email: 'biradarprajwal531@gmail.com',          // the inbox that receives website emails
   phone: '+91 00000 00000',            // placeholder: the number shown on the page
   phoneLink: '+910000000000',          // same number, digits only (used by the Call button)
   hours: 'Mon – Sat, 9:00 AM – 6:00 PM IST',
+}
+
+// EmailJS settings (emailjs.com -> Email Services / Email Templates / Account)
+const emailConfig = {
+  serviceId: 'service_9agx9f1',
+  templateId: 'template_cwp36fq',
+  publicKey: 'p8-OaqdwA6VWT--LU',
 }
 
 // Videos play automatically (muted, looping). To add a video:
@@ -21,12 +29,6 @@ const contactInfo = {
 // The first video sits at the back (top-left), the second overlaps it in front (bottom-right).
 const demoVideo =
   { src: '/Demo.webm', poster: '' }
-
-const contactTabs = [
-  { id: 'enquiry', label: 'Enquiry' },
-  { id: 'email', label: 'Email us' },
-  { id: 'phone', label: 'Call us' },
-]
 
 // Header navigation links (used by both the desktop nav and the mobile menu)
 const navLinks = [
@@ -48,9 +50,9 @@ const BTN_LG = 'h-12 px-7 text-body-sm'
 export default function Application() {
   const [scrolled, setScrolled] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [tab, setTab] = useState('enquiry')
   const [showClientModal, setShowClientModal] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [sending, setSending] = useState(false)
 
   // Smooth anchor scrolling (only while this page is mounted, and only if motion is allowed)
   useEffect(() => {
@@ -104,22 +106,34 @@ export default function Application() {
     }
   }, [menuOpen])
 
-  // Enquiry form (connect to your backend later)
-  const handleEnquiry = (e) => {
+  // Single contact form: sends a real email through EmailJS (no backend needed)
+  const handleContact = async (e) => {
     e.preventDefault()
-    toast.success('Thanks! Your enquiry has been noted. Backend connection will be added later.')
-    e.target.reset()
-  }
-
-  // Email form: opens the visitor's email app with everything filled in
-  const handleEmail = (e) => {
-    e.preventDefault()
-    const data = new FormData(e.target)
-    const subject = encodeURIComponent(data.get('subject') || 'Enquiry from website')
-    const body = encodeURIComponent(
-      `Name: ${data.get('name')}\nEmail: ${data.get('email')}\n\n${data.get('message')}`
-    )
-    window.location.href = `mailto:${contactInfo.email}?subject=${subject}&body=${body}`
+    const form = e.target
+    const data = new FormData(form)
+    setSending(true)
+    try {
+      await emailjs.send(
+        emailConfig.serviceId,
+        emailConfig.templateId,
+        {
+          name: data.get('name'),
+          business: data.get('business') || '-',
+          from_email: data.get('email'),
+          enquiry: data.get('enquiry'),
+          message: data.get('message'),
+          time: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+        },
+        { publicKey: emailConfig.publicKey }
+      )
+      toast.success('Thanks! Your enquiry has been sent. We will get back to you soon.')
+      form.reset()
+    } catch (err) {
+      console.error(err)
+      toast.error(`Sorry, we could not send your enquiry. Please email us at ${contactInfo.email}.`)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -348,76 +362,54 @@ export default function Application() {
             <div className="lp-reveal">
               <p className={EYEBROW}>Contact</p>
               <h2 className="mt-4 text-4xl tracking-tight sm:text-5xl">Let’s build a smarter way to work.</h2>
-              <p className="mt-5 leading-7">Choose the way that suits you best: send us an enquiry, write to us by email, or call our customer care team.</p>
+              <p className="mt-5 leading-7">Send us an enquiry and our team will get back to you. If you would rather talk, call our customer care team.</p>
+
+              {/* phone details (replaces the old "Call us" tab) */}
+              <div className={`${SOFT_CARD} mt-8 p-6`}>
+                <p className={EYEBROW}>Customer care</p>
+                <a href={`tel:${contactInfo.phoneLink}`} className="mt-3 block font-serif text-3xl font-semibold text-ink transition hover:text-brand-dark">
+                  {contactInfo.phone}
+                </a>
+                <p className="mt-2 text-sm">{contactInfo.hours}</p>
+              </div>
             </div>
 
             <div className="lp-reveal [--d:150ms]">
-              {/* tabs */}
-              <div role="tablist" className="ui-tabs mb-4 min-h-0 w-full rounded-panel border border-line p-1 sm:inline-flex sm:w-auto">
-                {contactTabs.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === t.id}
-                    onClick={() => setTab(t.id)}
-                    className={`ui-tab flex-1 justify-center sm:flex-none ${tab === t.id ? 'ui-tab-active' : ''}`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div key={tab} className="ui-card animate-fade-up p-6 motion-reduce:animate-none sm:p-8">
-                {/* 1. ENQUIRY */}
-                {tab === 'enquiry' && (
-                  <form onSubmit={handleEnquiry}>
-                    <div className="grid gap-5 sm:grid-cols-2">
-                      <div><label className={LABEL}>Name</label><input name="name" className={INPUT} placeholder="Your name" /></div>
-                      <div><label className={LABEL}>Business</label><input name="business" className={INPUT} placeholder="Company / Business" /></div>
-                      <div><label className={LABEL}>Email</label><input name="email" type="email" className={INPUT} placeholder="you@example.com" /></div>
-                      <div><label className={LABEL}>Enquiry</label>
-                        <select name="enquiry" className={INPUT}>
-                          <option>Request a Demo</option><option>Restaurant POS</option><option>Retail SaaS</option><option>Partnership</option><option>Support</option><option>General Enquiry</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="mt-5"><label className={LABEL}>Message</label><textarea name="message" rows="5" className={TEXTAREA} placeholder="Tell us what you are looking for..."></textarea></div>
-                    <button className="ui-btn ui-btn-add mt-5 h-11 px-6">Send Enquiry</button>
-                  </form>
-                )}
-
-                {/* 2. EMAIL */}
-                {tab === 'email' && (
-                  <form onSubmit={handleEmail}>
-                    <p className="mb-5 text-sm">
-                      Write to us at{' '}
-                      <a className="font-semibold text-brand-dark hover:text-brand-darker" href={`mailto:${contactInfo.email}`}>{contactInfo.email}</a>
-                      , or fill in the details below and your email app will open with the message ready to send.
-                    </p>
-                    <div className="grid gap-5 sm:grid-cols-2">
-                      <div><label className={LABEL}>Name</label><input name="name" required className={INPUT} placeholder="Your name" /></div>
-                      <div><label className={LABEL}>Your email</label><input name="email" type="email" required className={INPUT} placeholder="you@example.com" /></div>
-                    </div>
-                    <div className="mt-5"><label className={LABEL}>Subject</label><input name="subject" className={INPUT} placeholder="How can we help?" /></div>
-                    <div className="mt-5"><label className={LABEL}>Message</label><textarea name="message" rows="4" required className={TEXTAREA} placeholder="Write your message..."></textarea></div>
-                    <button className="ui-btn ui-btn-add mt-5 h-11 px-6">Send Email</button>
-                  </form>
-                )}
-
-                {/* 3. PHONE */}
-                {tab === 'phone' && (
+              <form onSubmit={handleContact} className="ui-card p-6 sm:p-8">
+                <div className="grid gap-5 sm:grid-cols-2">
                   <div>
-                    <p className={EYEBROW}>Customer care</p>
-                    <a href={`tel:${contactInfo.phoneLink}`} className="mt-3 block font-serif text-4xl font-semibold text-ink transition hover:text-brand-dark">
-                      {contactInfo.phone}
-                    </a>
-                    <p className="mt-3">{contactInfo.hours}</p>
-                    <p className="mt-6 text-sm">Speak to our team about demos, setup, or technical help. Tap the button on a phone to call directly.</p>
-                    <a href={`tel:${contactInfo.phoneLink}`} className={`ui-btn ui-btn-add ${BTN_LG} mt-6`}>Call now</a>
+                    <label htmlFor="c-name" className={LABEL}>Name</label>
+                    <input id="c-name" name="name" required className={INPUT} placeholder="Your name" />
                   </div>
-                )}
-              </div>
+                  <div>
+                    <label htmlFor="c-business" className={LABEL}>Business</label>
+                    <input id="c-business" name="business" className={INPUT} placeholder="Company / Business" />
+                  </div>
+                  <div>
+                    <label htmlFor="c-email" className={LABEL}>Email</label>
+                    <input id="c-email" name="email" type="email" required className={INPUT} placeholder="you@example.com" />
+                  </div>
+                  <div>
+                    <label htmlFor="c-enquiry" className={LABEL}>Enquiry</label>
+                    <select id="c-enquiry" name="enquiry" className={INPUT}>
+                      <option>Request a Demo</option>
+                      <option>Restaurant POS</option>
+                      <option>Retail SaaS</option>
+                      <option>Partnership</option>
+                      <option>Support</option>
+                      <option>General Enquiry</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="mt-5">
+                  <label htmlFor="c-message" className={LABEL}>Message</label>
+                  <textarea id="c-message" name="message" rows="5" required className={TEXTAREA} placeholder="Tell us what you are looking for..."></textarea>
+                </div>
+                <div className="mt-5 flex flex-wrap items-center gap-4">
+                  <button type="submit" disabled={sending} className="ui-btn ui-btn-add h-11 px-6 disabled:opacity-60">{sending ? 'Sending…' : 'Send Enquiry'}</button>
+                  <a href={`tel:${contactInfo.phoneLink}`} className="ui-btn h-11 px-6">Call now</a>
+                </div>
+              </form>
             </div>
           </div>
         </section>
