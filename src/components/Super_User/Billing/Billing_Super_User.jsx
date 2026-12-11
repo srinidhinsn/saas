@@ -5,6 +5,8 @@ import { toast } from "react-toastify";
 import InvoiceModal from "../../MainComponents/BillingServices/InvoiceModal";
 import { Search, Calendar, Eye } from 'lucide-react';
 import { useTenant } from "../../../context/TenantContext";
+import AgGridTable from '../../utils/AgGridTable';
+import { fetchCustomerOrders, parseServerDate, localDateKey, getOrderTotal } from '../../utils/orderData';
 export default function BillingPage_Super_User({  token }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -19,20 +21,19 @@ export default function BillingPage_Super_User({  token }) {
 
   // New state for filters
   const [searchQuery, setSearchQuery] = useState("");
-  const [dateFilter, setDateFilter] = useState(new Date().toISOString().split('T')[0]);
+  const [dateFilter, setDateFilter] = useState(""); // "" = all dates, same as Summary
 
   useEffect(() => {
     async function fetchAll() {
       try {
         setLoading(true);
-        const [ordersRes, tablesRes, invRes] = await Promise.all([
-          axios.get(`${import.meta.env.VITE_API_ORDER_SERVICE_URL}/${clientId}/dinein/table`, { headers: { Authorization: `Bearer ${token}` } }),
+        const [allOrders, tablesRes, invRes] = await Promise.all([
+          fetchCustomerOrders(clientId, token),
           axios.get(`${import.meta.env.VITE_API_TABLE_SERVICE_URL}/${clientId}/tables/read`, { headers: { Authorization: `Bearer ${token}` } }),
           axios.get(`${import.meta.env.VITE_API_INVENTORY_SERVICE_URL}/${clientId}/inventory/read`, { headers: { Authorization: `Bearer ${token}` } }),
         ]);
         
-        const allOrders = ordersRes.data?.data || [];
-        setOrders(allOrders);
+        setOrders([...allOrders].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)));
         
         const tMap = {};
         (tablesRes.data?.data || []).forEach((t) => (tMap[t.id] = t));
@@ -57,7 +58,7 @@ export default function BillingPage_Super_User({  token }) {
     // Date filter
     if (dateFilter) {
       filtered = filtered.filter(order => {
-        const orderDate = new Date(order.created_at).toISOString().split('T')[0];
+        const orderDate = localDateKey(parseServerDate(order.created_at));
         return orderDate === dateFilter;
       });
     }
@@ -132,42 +133,112 @@ export default function BillingPage_Super_User({  token }) {
     console.log('Invoice saved with ID:', draftId);
   };
 
+  const billingColumnDefs = [
+    {
+      headerName: 'Order ID',
+      field: 'id',
+      minWidth: 120,
+      cellRenderer: (params) => (
+        <div className="text-body-sm font-bold text-brand-dark">#{params.value}</div>
+      ),
+    },
+    {
+      headerName: 'Table',
+      field: 'table_id',
+      minWidth: 150,
+      valueGetter: (params) => {
+        const id = params.data?.table_id;
+        if (Number(id) === Number(import.meta.env.VITE_DELIVERY_TABLE_ID)) {
+          return import.meta.env.VITE_DELIVERY_TABLE_NAME || 'Delivery';
+        }
+        return tablesMap[id]?.name || `Table ${id}`;
+      },
+      cellRenderer: (params) => (
+        <div>
+          <div className="text-body-sm font-semibold text-ink">{params.value}</div>
+          <div className="text-ui-sm text-ink-muted">{params.data?.mode || "Dine-In"}</div>
+        </div>
+      ),
+    },
+    {
+      headerName: 'Items',
+      field: 'items',
+      minWidth: 100,
+      valueGetter: (params) => `${params.data?.items?.length || 0} items`,
+    },
+    {
+      headerName: 'Total',
+      field: 'total_price',
+      minWidth: 130,
+      valueGetter: (params) => getOrderTotal(params.data),
+      valueFormatter: (params) => `₹${(params.value || 0).toFixed(2)}`,
+      cellRenderer: (params) => (
+        <div className="text-body-sm font-bold text-brand-dark">₹{Number(params.value || 0).toFixed(2)}</div>
+      ),
+    },
+    {
+      headerName: 'Status',
+      field: 'status',
+      minWidth: 120,
+    },
+    {
+      headerName: 'Action',
+      colId: 'actions',
+      minWidth: 140,
+      sortable: false,
+      filter: false,
+      floatingFilter: false,
+      cellRenderer: (params) => (
+        <div className="flex items-center justify-center w-full">
+          <button
+            onClick={() => handleSelectOrder(params.data)}
+            className="ui-btn ui-btn-primary !h-7 gap-1.5"
+          >
+            <Eye size={14} />
+            View
+          </button>
+        </div>
+      ),
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-bg-primary p-4 md:p-6">
+    <div className="min-h-screen bg-canvas p-4 md:p-6">
       <div className="max-w-[1800px] mx-auto">
 
         {/* Header */}
-        <div className="bg-action-primary rounded-2xl shadow-xl px-6 py-5 mb-6">
+        <div className="ui-panel !p-4">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="w-14 h-14 bg-white/20 backdrop-blur-md rounded-xl flex items-center justify-center text-text-white font-bold text-2xl shadow-md border border-white/30">
+              <div className="w-11 h-11 rounded-panel flex items-center justify-center flex-shrink-0
+                              bg-brand-soft text-brand-dark border border-brand-line text-page-title font-bold">
                 {clientId.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h1 className="text-2xl md:text-3xl font-bold text-text-white">{clientId.toUpperCase()}</h1>
-                <div className="text-lg font-bold text-text-white/80">{filteredOrders.length} orders found</div>
+                <h1 className="text-page-title text-brand-dark">{clientId.toUpperCase()}</h1>
+                <div className="text-ui font-semibold text-ink-muted">{filteredOrders.length} orders found</div>
               </div>
             </div>
-            <div className="flex-1">
+            <div className="flex-1 w-full md:w-auto">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" size={20} />
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" size={14} />
                 <input
                   type="text"
                   placeholder="Search by table name or order ID..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 border border-border-default rounded-lg bg-bg-primary text-text-primary placeholder-text-secondary focus:ring-2 focus:ring-action-primary focus:border-action-primary transition-all"
+                  className="ui-input"
                 />
               </div>
             </div>
-            <div className="md:w-64">
+            <div className="w-full md:w-64">
               <div className="relative">
-                <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" size={20} />
+                <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" size={14} />
                 <input
                   type="date"
                   value={dateFilter}
                   onChange={(e) => setDateFilter(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 border border-border-default rounded-lg bg-bg-primary text-text-primary focus:ring-2 focus:ring-action-primary focus:border-action-primary transition-all"
+                  className="ui-input"
                 />
               </div>
             </div>
@@ -177,65 +248,26 @@ export default function BillingPage_Super_User({  token }) {
         {/* Orders Table */}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-20">
-            <div className="w-16 h-16 border-4 border-action-primary/30 border-t-action-primary rounded-full animate-spin"></div>
-            <p className="text-text-secondary text-sm mt-4">Loading orders...</p>
+            <div className="h-11 w-11 border-4 border-brand-soft border-t-brand rounded-full animate-spin-slow"></div>
+            <p className="text-ink-muted text-ui mt-4">Loading orders...</p>
           </div>
         ) : filteredOrders.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center bg-bg-primary rounded-2xl shadow-lg border border-border-default">
+          <div className="flex flex-col items-center justify-center py-20 text-center bg-surface rounded-panel shadow-panel border border-line border-t-panel border-t-line-panel">
             <div className="text-7xl mb-4">📭</div>
-            <p className="text-xl font-bold text-text-primary mb-2">No Orders Found</p>
-            <p className="text-text-secondary">Try adjusting your filters or search query</p>
+            <p className="text-panel-title text-brand-dark mb-1">No Orders Found</p>
+            <p className="ui-hint !mt-0">Try adjusting your filters or search query</p>
           </div>
         ) : (
-          <div className="bg-bg-primary rounded-xl shadow-lg border border-border-default overflow-hidden">
+          <div className="bg-surface rounded-panel shadow-panel border border-line border-t-panel border-t-line-panel overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-bg-tertiary border-b border-border-default">
-                  <tr>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-text-primary uppercase tracking-wider">Order ID</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-text-primary uppercase tracking-wider">Table</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-text-primary uppercase tracking-wider">Items</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-text-primary uppercase tracking-wider">Total</th>
-                    <th className="px-6 py-4 text-center text-xs font-bold text-text-primary uppercase tracking-wider">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-default">
-                  {filteredOrders.map((order, index) => {
-                    const tableName = tablesMap[order.table_id]?.name || `Table ${order.table_id}`;
-                    const orderTotal = Number(order.total_price ?? 0);
-
-                    return (
-                      <tr 
-                        key={order.id} 
-                        className="hover:bg-bg-tertiary transition-colors"
-                      >
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-semibold text-text-primary">#{order.id}</div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-text-primary">{tableName}</div>
-                          <div className="text-xs text-text-secondary">{order.mode || "Dine-In"}</div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm text-text-primary">{order.items?.length || 0} items</div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-bold text-action-primary">₹{orderTotal.toFixed(2)}</div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-center">
-                          <button
-                            onClick={() => handleSelectOrder(order)}
-                            className="inline-flex items-center gap-2 px-4 py-2 bg-action-primary hover:bg-action-primary/90 text-text-white rounded-lg font-semibold transition-all shadow-md hover:shadow-lg"
-                          >
-                            <Eye size={16} />
-                            View
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <AgGridTable
+                columnDefs={billingColumnDefs}
+                rowData={filteredOrders}
+                domLayout="normal"
+                height={600}
+                exportFileName="billing_super_user"
+                gridOptions={{ getRowId: (params) => String(params.data.id) }}
+              />
             </div>
           </div>
         )}
