@@ -11,3 +11,5 @@ pytest
 httpx
 python-dotenv
 saas_common_lib_473815
+psycopg[binary]
+qrcode[pil]
