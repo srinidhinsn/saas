@@ -116,11 +116,9 @@ const ColumnVisibilityMenu = ({ columnDefs, hiddenCols, onToggle }) => {
 
     return (
         <div className="relative" ref={ref}>
-            <button
-                onClick={() => setOpen(o => !o)}
-                className="ui-btn ui-btn-config"
-            >
-                <Columns3 size={14} /> Columns
+            <button onClick={() => setOpen(o => !o)} className="ui-btn ui-btn-config" aria-label="Columns">
+                <Columns3 size={14} />
+                <span className="hidden sm:inline">Columns</span>
             </button>
             {open && (
                 <div className="absolute right-0 mt-2 w-48 rounded-panel border border-brand-line bg-surface shadow-panel z-30 py-2 max-h-64 overflow-y-auto">
@@ -138,6 +136,20 @@ const ColumnVisibilityMenu = ({ columnDefs, hiddenCols, onToggle }) => {
             )}
         </div>
     );
+};
+
+const useMediaQuery = (query) => {
+    const [matches, setMatches] = useState(
+        () => typeof window !== 'undefined' && window.matchMedia(query).matches
+    );
+    useEffect(() => {
+        const mql = window.matchMedia(query);
+        const handler = (e) => setMatches(e.matches);
+        setMatches(mql.matches);
+        mql.addEventListener('change', handler);
+        return () => mql.removeEventListener('change', handler);
+    }, [query]);
+    return matches;
 };
 
 const AgGridTable = ({
@@ -164,6 +176,9 @@ const AgGridTable = ({
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [hiddenCols, setHiddenCols] = useState([]);
     const [pageInfo, setPageInfo] = useState({ page: 0, totalPages: 1, from: 0, to: 0, total: 0 });
+    const isMobile = useMediaQuery('(max-width: 767px)');
+    const effRowHeight = isMobile ? 56 : rowHeight;
+    const effHeaderHeight = isMobile ? 40 : headerHeight;
 
     // Debounce the toolbar search box (~300ms) so typing feels smooth.
     useEffect(() => {
@@ -190,9 +205,9 @@ const AgGridTable = ({
 
         resizable: true,
 
-        flex: 1,
+        flex: isMobile ? 0 : 1,
 
-        minWidth: 120,
+        minWidth: isMobile ? 110 : 120,
 
         cellClass: "flex items-center",
 
@@ -280,21 +295,21 @@ const AgGridTable = ({
     return (
         <div className="ag-modern-wrapper w-full">
             {showToolbar && (
-                <div className="flex flex-wrap items-center justify-between gap-3 m-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        {toolbarLeft}
-                    </div>
-                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                <div className="flex flex-col gap-3 m-2 md:flex-row md:items-center md:justify-between">
+                    {toolbarLeft && (
+                        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                            {toolbarLeft}
+                        </div>
+                    )}
+                    <div className="flex items-center justify-end gap-2 w-full md:w-auto md:ml-auto">
                         {toolbarRight}
                         {enableColumnToggle && (
                             <ColumnVisibilityMenu columnDefs={columnDefs} hiddenCols={hiddenCols} onToggle={handleToggleColumn} />
                         )}
                         {enableExport && (
-                            <button
-                                onClick={handleExport}
-                                className="ui-btn ui-btn-config"
-                            >
-                                <Download size={14} /> Export
+                            <button onClick={handleExport} className="ui-btn ui-btn-config" aria-label="Export">
+                                <Download size={14} />
+                                <span className="hidden sm:inline">Export</span>
                             </button>
                         )}
                     </div>
@@ -305,9 +320,9 @@ const AgGridTable = ({
                 className="ag-theme-quartz ag-modern-grid w-full rounded-xl overflow-hidden"
                 style={{
                     ...(domLayout === 'autoHeight' ? {} : { height }),
-                    '--ag-row-height': `${rowHeight}px`,
-                    '--ag-header-height': `${headerHeight}px`,
-                    '--ag-cell-horizontal-padding': '20px',
+                    '--ag-row-height': `${effRowHeight}px`,
+                    '--ag-header-height': `${effHeaderHeight}px`,
+                    '--ag-cell-horizontal-padding': isMobile ? '12px' : '20px',
                     '--ag-header-column-separator-display': 'none',
                     '--ag-wrapper-border-radius': '0px',
                 }}
@@ -325,8 +340,8 @@ const AgGridTable = ({
 
                     domLayout={domLayout}
 
-                    rowHeight={rowHeight}
-                    headerHeight={headerHeight}
+                    rowHeight={effRowHeight}
+                    headerHeight={effHeaderHeight}
 
                     animateRows={true}
 
@@ -518,6 +533,13 @@ const AgGridTable = ({
         .ag-checkbox-input-wrapper.ag-checked::after {
           color: var(--chariot-grid-accent, #7953a7);
         }
+
+        .ag-modern-grid .ag-header-cell-text { white-space: nowrap; }
+
+@media (max-width: 767px) {
+  .ag-modern-grid .ag-header-cell-label { font-size: 12px; }
+  .ag-modern-grid .ag-cell { font-size: 12px; }
+}
       `}</style>
         </div>
     );

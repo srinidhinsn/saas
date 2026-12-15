@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import MenuTreeNode from "./MenuTreeNode";
-import { Plus, X, Edit, Trash2 } from 'lucide-react';
+import { Plus, X, Edit, Trash2, Menu, ChevronRight } from 'lucide-react';
 import axios from 'axios';
 import { jwtDecode } from 'jwt-decode';
 
@@ -1067,73 +1067,94 @@ const generateCategoryId = (name, parentName, existingCategories = [], parentId 
     "focus:border-brand-ring focus:shadow-focus-ring";
  
 
+    const [drawerOpen, setDrawerOpen] = useState(false);
+
+// close the drawer after a category is picked
+useEffect(() => {
+  setDrawerOpen(false);
+}, [selectedCategoryId]);
+
+const categoryPanelHeader = (onClose) => (
+  <div className="flex items-center justify-between mb-item pb-item-sm border-b border-line-divider">
+    <h3 className="text-panel-title text-brand-dark">Categories</h3>
+    <div className="flex items-center gap-2">
+      <button
+        onClick={() => setShowAddModal(true)}
+        className="ui-btn ui-btn-add !h-7 !w-7 !px-0"
+        title="Add new category"
+      >
+        <Plus size={16} />
+      </button>
+      {onClose && (
+        <button
+          onClick={onClose}
+          aria-label="Close categories"
+          className="grid place-items-center h-7 w-7 shrink-0 rounded-button-sm border border-brand-line bg-surface text-ink-muted hover:bg-brand-soft hover:text-brand-dark transition-colors"
+        >
+          <X size={16} />
+        </button>
+      )}
+    </div>
+  </div>
+);
+
+const categoryPanelTree = (
+  <div className="space-y-1.5">
+    {categories && categories.length > 0 ? (
+      renderTree(displayCategories)
+    ) : (
+      <div className="px-3 py-8 text-center text-ink-muted text-ui">
+        No categories available
+      </div>
+    )}
+  </div>
+);
 
   return (
     <>
+      {/* Desktop: sidebar panel */}
       <div className="hidden lg:block ui-panel !mb-0 h-[88.5vh] overflow-auto">
-        <div className="flex items-center justify-between mb-item pb-item-sm border-b border-line-divider">
-          <h3 className="text-panel-title text-brand-dark">Categories</h3>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="ui-btn ui-btn-add !h-7 !w-7 !px-0"
-          >
-            <Plus size={16} />
-          </button>
-        </div>
-        <div className="space-y-1.5">
- 
-          {categories && categories.length > 0 ? (
-            renderTree(displayCategories)
- 
-          ) : (
-            <div className="px-3 py-8 text-center text-ink-muted text-ui">
-              No categories available
-            </div>
-          )}
-        </div>
+        {categoryPanelHeader()}
+        {categoryPanelTree}
       </div>
- 
-      {/* Mobile: Horizontal Scrollable List */}
-      <div className="lg:hidden mb-4">
-        <div className="flex items-center justify-between mb-3 px-2">
-          <h3 className="text-panel-title text-brand-dark">
-            Categories
-          </h3>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="ui-btn ui-btn-add !h-7 !w-7 !px-0 flex-shrink-0"
-            title="Add new category"
-          >
-            <Plus size={14} />
-          </button>
-        </div>
- 
-        <div
-          className="
-    relative
-    overflow-x-auto
-    overflow-y-hidden
-    scrollbar-hide
-    px-2
-  "
+
+      {/* Mobile: trigger bar */}
+      <div className="lg:hidden mb-2">
+        <button
+          onClick={() => setDrawerOpen(true)}
+          className="ui-panel !mb-0 w-full flex items-center justify-between gap-3 !py-2.5 text-left"
+          aria-haspopup="dialog"
+          aria-expanded={drawerOpen}
         >
-          <div
-            className="
-      flex gap-2 pb-2
-      min-w-full
-    "
-          >
-            {categories && categories.length > 0 ? (
-              // renderMobileCategories(categories)
-              renderMobileCategories(displayCategories)
-            ) : (
-              <div className="text-ink-muted text-ui py-2">
-                No categories
-              </div>
-            )}
-          </div>
-        </div>
+          <span className="inline-flex items-center gap-2 text-panel-title text-brand-dark">
+            <Menu size={18} />
+            Categories
+          </span>
+          <ChevronRight size={18} className="text-ink-muted" />
+        </button>
       </div>
+
+      {/* Mobile: slide-in drawer */}
+      {createPortal(
+        <div className={`lg:hidden fixed inset-0 z-[9998] ${drawerOpen ? "" : "pointer-events-none"}`}>
+          <div
+            onClick={() => setDrawerOpen(false)}
+            className={`absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity duration-200 ${drawerOpen ? "opacity-100" : "opacity-0"}`}
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Categories"
+            className={`absolute left-0 top-0 h-full w-[85%] max-w-sm bg-surface border-r border-line flex flex-col p-3 transition-transform duration-300 ease-out ${drawerOpen ? "translate-x-0 shadow-modal-lg" : "-translate-x-full"}`}
+          >
+            {categoryPanelHeader(() => setDrawerOpen(false))}
+            <div className="flex-1 overflow-y-auto">
+              {categoryPanelTree}
+            </div>
+          </aside>
+        </div>,
+        document.body
+      )}
  
       {/* Add Modal */}
       {showAddModal && createPortal(

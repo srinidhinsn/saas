@@ -284,10 +284,10 @@
           'card-lg': '1.5rem',
           'section': '1.5rem',
           'section-lg': '2rem',
-          'item': '0.75rem',
+          'item': '0.25rem',
           'item-sm': '0.5rem',
           // Analytics (all values taken from style.css)
-          'panel': '12px',          // .panel padding
+          'panel': '4px',          // .panel padding
           'stack': '9px',           // .panel margin-bottom
           'page-x': '22px',         // main padding-x
           'page-y': '12px',         // gap between tab bar and first content
@@ -295,7 +295,7 @@
           'modal': '20px',          // .dateModal padding
           'tile': '10px',           // .metric vertical padding
           'dot': '6px',             // status dot in chips
-          'tab-x': '18px',          // .topTabs horizontal padding
+          'tab-x': '2px',          // .topTabs horizontal padding
         },
 
         gap: {
@@ -414,7 +414,7 @@
             minHeight: '100vh',
             maxWidth: theme('maxWidth.page'),
             margin: '0 auto',
-            padding: `${theme('spacing.page-y')} ${theme('spacing.page-x')} ${theme('spacing.page-b')}`,
+            // padding: `${theme('spacing.page-y')} ${theme('spacing.page-x')} ${theme('spacing.page-b')}`,
           },
 
           /* ---------- panel (.panel) ---------- */
@@ -432,7 +432,7 @@
             fontSize: fs('panel-title'),
             fontWeight: '750',
             color: brand('dark'),
-            margin: '0 0 7px',
+            margin: '0 0 0',
           },
 
           /* ---------- KPI band (.metrics / .metric) ---------- */
@@ -501,8 +501,8 @@
             gap: '7px',
             flexShrink: '0',
             whiteSpace: 'nowrap',
-            border: '0',
-            borderBottom: `${theme('borderWidth.bar')} solid transparent`,
+            border: `1px solid ${THEME.line}`,
+            borderBottom: `${theme('borderWidth.bar')} solid ${THEME.line}`,
             borderRadius: theme('borderRadius.tab'),
             backgroundColor: 'transparent',
             color: theme('colors.ink.tab'),
@@ -515,7 +515,7 @@
           },
           '.ui-tab-active, .ui-tab-active:hover': {
             color: brand('dark'),
-            borderBottomColor: brand('DEFAULT'),
+            borderBottom: `${theme('borderWidth.bar')} solid ${brand('DEFAULT')}`,
             backgroundColor: brand('light'),
           },
 
@@ -583,6 +583,66 @@
             backgroundRepeat: 'no-repeat',
             backgroundPosition: 'right center',
             backgroundSize: '12px',
+          },
+
+                    /* ---------- custom select (trigger + open list) ---------- */
+          '.ui-select': {
+            position: 'relative',
+          },
+          '.ui-select-trigger': {
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            textAlign: 'left',
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            '&:disabled': { cursor: 'default', opacity: '0.6' },
+          },
+          '.ui-select-arrow': {
+            marginLeft: 'auto',
+            color: brand('DEFAULT'),
+          },
+          '.ui-select-menu': {
+            position: 'absolute',
+            left: '0',
+            top: '100%',
+            marginTop: '4px',
+            zIndex: '5000',
+            maxHeight: '20rem',
+            minWidth: '190px',
+            width: 'max-content',
+            maxWidth: '280px',
+            overflow: 'auto',
+            padding: '6px',
+            backgroundColor: theme('colors.surface'),
+            border: `1px solid ${brand('line')}`,
+            borderRadius: theme('borderRadius.panel'),
+            boxShadow: theme('boxShadow.modal-lg'),
+          },
+          '.ui-select-menu-right': {
+            left: 'auto',
+            right: '0',
+          },
+          '.ui-select-option': {
+            display: 'block',
+            width: '100%',
+            textAlign: 'left',
+            padding: '6px 8px',
+            borderRadius: theme('borderRadius.seg'),
+            fontSize: fs('ui'),
+            color: theme('colors.ink.DEFAULT'),
+            cursor: 'pointer',
+            '&:hover': {
+              backgroundColor: brand('light'),
+              color: brand('dark'),
+            },
+          },
+          '.ui-select-option-active': {
+            backgroundColor: brand('light'),
+            color: brand('dark'),
           },
 
           /* ---------- buttons (.refresh / .subtle) ---------- */

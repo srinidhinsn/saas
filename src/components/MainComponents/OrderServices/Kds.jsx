@@ -9,6 +9,7 @@ import { menuCache } from '../../utils/Menu-utils/menuCache';
 import { parseISTTimestamp, getDateRangeFromPreset, DateRangeFilter } from '../../utils/dateRange';
 import { isPackagingMenuRecord } from '../../utils/Menu-utils/menuUtils';
 import { returnRentalItems } from '../../utils/Menu-utils/rentalReturn';
+import HRSelect from '../../utils/styles/HRSelect';
 // ─── Constants ─────────────────────────────────────────────────────────────────
 
 
@@ -1178,12 +1179,23 @@ const KitchenDisplay = ({ clientId, token, realm }) => {
   // ─── Render ───────────────────────────────────────────────────────────────────
 
   return (
-    <div className="ui-page">
+    <div className="ui-page p-2">
       <div className="mx-auto">
 
         {/* ── Toolbar: view tabs on the left, filters on the right ── */}
-        <div className="ui-panel flex flex-wrap items-center justify-between gap-3">
-          <div className="ui-tabs">
+        <div className="ui-panel grid grid-cols-2 gap-2 max-md:!p-2 md:flex md:flex-wrap md:items-center md:justify-between md:gap-3">
+
+          {/* Views: dropdown on mobile */}
+          <HRSelect
+            label="View"
+            className="md:hidden"
+            value={activeView}
+            options={VIEW_TABS.map(({ key, label }) => ({ value: key, label }))}
+            onChange={(v) => { viewTouchedRef.current = true; setActiveView(v); }}
+          />
+
+          {/* Views: tabs on desktop */}
+          <div className="ui-tabs hidden md:flex">
             {VIEW_TABS.map(({ key, label, Icon }) => (
               <button
                 key={key}
@@ -1199,64 +1211,48 @@ const KitchenDisplay = ({ clientId, token, realm }) => {
             ))}
           </div>
 
-          <div className="flex items-center gap-x-3 gap-y-1 text-micro text-ink-muted">
+          {/* Legend: last row on mobile */}
+          <div className="order-last col-span-2 flex items-center gap-x-3 gap-y-1 text-micro text-ink-muted md:order-none md:col-span-1">
             {Object.entries(ORDER_STATUS_BAR).map(([status, s]) => (
               <span key={status} className="inline-flex items-center gap-1 capitalize">
                 <span className={`h-2 w-2 rounded-badge ${s.dot}`} />
                 {status}
               </span>
             ))}
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-badge bg-state-reserved" /> Draft
-            </span>
           </div>
 
-          <div className="flex flex-wrap gap-2 items-center">
-            <div className="ui-filter relative min-w-[160px]">
-              <label className="ui-filter-label">
-                Order Type
-              </label>
-              <select
-                value={orderFilter}
-                onChange={(e) => setOrderFilter(e.target.value)}
-                className="ui-filter-control p-2"
-              >
-                {ORDER_FILTER_OPTIONS.map(({ key, label }) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="ui-filter relative min-w-[160px]">
-              <label className="ui-filter-label">
-                Order Status
-              </label>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="ui-filter-control p-2"
-              >
-                {STATUS_FILTER_OPTIONS.map(({ key, label }) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            
-            <DateRangeFilter
-              datePreset={datePreset}
-              setDatePreset={setDatePreset}
-              customFrom={customFrom}
-              setCustomFrom={setCustomFrom}
-              customTo={customTo}
-              setCustomTo={setCustomTo}
+          {/* Filters: grid cells on mobile, one row on desktop */}
+          <div className="contents md:flex md:flex-wrap md:gap-2 md:items-center">
+            <HRSelect
+              label="Order Type"
+              className="md:min-w-[160px]"
+              value={orderFilter}
+              options={ORDER_FILTER_OPTIONS.map(({ key, label }) => ({ value: key, label }))}
+              onChange={setOrderFilter}
             />
+
+            <HRSelect
+              label="Order Status"
+              align="right"
+              className="md:min-w-[160px]"
+              value={statusFilter}
+              options={STATUS_FILTER_OPTIONS.map(({ key, label }) => ({ value: key, label }))}
+              onChange={setStatusFilter}
+            />
+
+            <div className="min-w-0">
+              <DateRangeFilter
+              variant="hr"
+                datePreset={datePreset}
+                setDatePreset={setDatePreset}
+                customFrom={customFrom}
+                setCustomFrom={setCustomFrom}
+                customTo={customTo}
+                setCustomTo={setCustomTo}
+              />
+            </div>
           </div>
         </div>
-
         {/* ── Active view ── */}
         <div className="w-full">
           {loading ? (

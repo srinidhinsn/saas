@@ -9,6 +9,8 @@ import AccessGuard from "../../utils/Interceptors/ProtectedRoute";
 import TableConfigModal from "../../utils/Modals/TableConfigModal";
 import { menuCache } from '../../utils/Menu-utils/menuCache';
 import { IoSettingsOutline, IoQrCodeOutline } from "react-icons/io5";
+import HRSelect from '../../utils/styles/HRSelect';
+
 
 const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
 
@@ -710,14 +712,16 @@ const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
         ...(counts.other ? [["other", "Other", counts.other]] : []),
     ];
 
+    const statusOptions = filterOptions.map(([key, label, n]) => ({ value: key, label: `${label} (${n})` }));
+
     return (
-        <div className="ui-page">
+        <div className="ui-page p-1">
 
             {/* Toolbar */}
             <section className="ui-panel">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
-                        <div className="relative w-full sm:max-w-xs">
+                    <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 max-md:flex-nowrap max-md:basis-full max-md:w-full">
+                        <div className="relative w-full sm:max-w-xs max-md:flex-1 max-md:min-w-0">
                             <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-ui text-ink-muted pointer-events-none" />
                             <input
                                 type="text"
@@ -729,7 +733,7 @@ const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
                             />
                         </div>
 
-                        <div className="ui-tabs" role="group" aria-label="Filter by status">
+                        <div className="ui-tabs max-md:hidden" role="group" aria-label="Filter by status">
                             {filterOptions.map(([key, label, n]) => (
                                 <button
                                     key={key}
@@ -742,9 +746,20 @@ const TableManagement = ({ clientId, token, screenIds, userId, realm }) => {
                                 </button>
                             ))}
                         </div>
+
+                        
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2 max-md:w-full">
+                        <div className="md:hidden flex-1 min-w-0">
+                            <HRSelect
+                                label="Tables"
+                                align="left"
+                                value={statusFilter}
+                                options={statusOptions}
+                                onChange={(v) => setStatusFilter(v)}
+                            />
+                        </div>
                         <button
     className="ui-btn ui-btn-config"
     onClick={generateQRCodeForAllTables}
