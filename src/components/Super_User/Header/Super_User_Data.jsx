@@ -1,49 +1,25 @@
-import React, { useEffect, useState, useCallback, useMemo, useRef  } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
+import { Search, Download, ArrowLeft, Store, ArrowUpRight, ChevronUp, ChevronDown } from "lucide-react";
 import Order_Place from "../../Super_User/Order_Place/Order_Place";
-
-/* ─── Icons ────────────────────────────────────────────── */
-const Icon = ({ d, size = 16, className = "" }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size}
-    viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"
-    className={className} aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
-
-const IC = {
-  search: "M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z",
-  export: "M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5m0 0l5-5m-5 5V3",
-  arrowRight: "M5 12h14M12 5l7 7-7 7",
-  store: "M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
-  chevronLeft: "M15 18l-6-6 6-6",
-  chevronRight: "M9 6l6 6-6 6",
-};
-
-const SIDEBAR_W = 256;
 
 /* ─── Export (logic unchanged) ───────────────────────────── */
 const exportToExcel = (clients, realm, activeClientId) => {
   try {
     const today = new Date().toLocaleDateString();
-    const mainSheetData = [
+    const rows = [
       ["Realm", realm],
       ["Total Tenants", clients.length],
       ["Export Date", today],
       [],
       ["Tenant Name", "Realm", "Status"],
     ];
-    clients.forEach((client) => {
-      mainSheetData.push([
-        client.name, client.realm,
-        activeClientId === client.id ? "Active" : "Inactive",
-      ]);
-    });
-    const ws = XLSX.utils.aoa_to_sheet(mainSheetData);
+    clients.forEach((c) =>
+      rows.push([c.name, c.realm, activeClientId === c.id ? "Active" : "Inactive"])
+    );
+    const ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!cols"] = [{ wch: 25 }, { wch: 15 }, { wch: 12 }];
-
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Tenants Summary");
     XLSX.writeFile(wb, `Tenants_${realm}_${new Date().toISOString().split("T")[0]}.xlsx`);
@@ -54,18 +30,17 @@ const exportToExcel = (clients, realm, activeClientId) => {
   }
 };
 
-/* ─── Avatar ─────────────────────────────────────────────── */
+/* ─── Small pieces ───────────────────────────────────────── */
 const Avatar = ({ name }) => {
   const initials = (name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   return (
-    <div className="w-7 h-7 rounded-button-sm flex items-center justify-center flex-shrink-0
-                    bg-brand-soft text-brand-dark border border-brand-line text-micro font-bold">
+    <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-ui font-bold
+                    bg-brand-soft text-brand-dark border border-brand-line">
       {initials}
     </div>
   );
 };
 
-/* ─── Toast ──────────────────────────────────────────────── */
 const Toast = ({ message, onDone }) => {
   useEffect(() => {
     if (!message) return;
@@ -74,96 +49,104 @@ const Toast = ({ message, onDone }) => {
   }, [message, onDone]);
   if (!message) return null;
   return (
-    <div className="fixed top-5 right-5 z-[1400] flex items-center gap-item px-4 py-3 rounded-panel
-                    bg-brand-light border border-brand-line shadow-soft text-brand-dark text-ui font-bold">
-      <span className="w-dot h-dot rounded-full bg-brand" />
+    <div className="fixed top-5 right-5 z-[1400] flex items-center gap-2 px-4 py-3 rounded-panel bg-brand-light border border-brand-line shadow-soft text-brand-dark text-ui font-bold">
+      <span className="w-2 h-2 rounded-full bg-brand" />
       {message}
     </div>
   );
 };
 
-/* ─── Skeleton ───────────────────────────────────────────── */
-const SkeletonCard = () => (
-  <div className="flex items-center gap-item px-2.5 py-2">
-    <div className="w-7 h-7 rounded-button-sm bg-brand-soft animate-pulse flex-shrink-0" />
-    <div className="flex-1 space-y-1.5">
-      <div className="h-2.5 rounded bg-brand-soft animate-pulse w-3/4" />
-      <div className="h-2 rounded bg-brand-light animate-pulse w-1/2" />
-    </div>
-  </div>
-);
+const SortTh = ({ label, field, sort, onSort, className = "" }) => {
+  const on = sort.field === field;
+  return (
+    <th className={`px-4 py-3 text-left text-ui font-bold text-brand-dark ${className}`}>
+      <button type="button" onClick={() => onSort(field)} className="inline-flex items-center gap-1 hover:text-brand">
+        {label}
+        {on ? (sort.dir === "asc" ? <ChevronUp size={14} /> : <ChevronDown size={14} />) : <ChevronDown size={14} className="opacity-30" />}
+      </button>
+    </th>
+  );
+};
 
 /* ═══════════════════════════════════════════════════════════
-   Super_User_Data — tenant list (left) + POS (right)
+   Super_User_Data — realm chips on top, tenant table, then POS
 ═══════════════════════════════════════════════════════════ */
 const Super_User_Data = ({ clientId, token, screenIds }) => {
   const [allClients, setAllClients] = useState([]);
+  const [realmList, setRealmList] = useState([]);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [selectedRealm, setSelectedRealm] = useState("all");
+  const [selectedRealm, setSelectedRealm] = useState(
+    () => localStorage.getItem("selected_client_realm") || "all"
+  );
   const [activeClient, setActiveClient] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const itemsPerPage = 15;
+  const [sort, setSort] = useState({ field: "name", dir: "asc" });
   const tokenRef = useRef(token);
   useEffect(() => { tokenRef.current = token; }, [token]);
-  
+
+  const sameRealm = (c, r) => String(c.realm || "").toLowerCase() === String(r).toLowerCase();
+
   const clients = useMemo(
-    () =>
-      !selectedRealm || selectedRealm === "all"
-        ? allClients
-        : allClients.filter((c) => String(c.realm || "").toLowerCase() === String(selectedRealm).toLowerCase()),
+    () => (!selectedRealm || selectedRealm === "all" ? allClients : allClients.filter((c) => sameRealm(c, selectedRealm))),
     [allClients, selectedRealm]
   );
 
+  const countFor = (r) => (r === "all" ? allClients.length : allClients.filter((c) => sameRealm(c, r)).length);
+
+  /* follow realm changes made elsewhere */
   useEffect(() => {
-    const handleRealmChange = () => {
-      setSelectedRealm(localStorage.getItem("selected_client_realm") || "all");
-    };
-    window.addEventListener("storage", handleRealmChange);
-    return () => window.removeEventListener("storage", handleRealmChange);
+    const onStorage = () => setSelectedRealm(localStorage.getItem("selected_client_realm") || "all");
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-useEffect(() => {
-  let cancelled = false;
-  const load = async () => {
-    try {
-      setLoading(true);
-      const base = import.meta.env.VITE_API_USER_SERVICE_URL;
-      const headers = () => ({
-        Authorization: `Bearer ${localStorage.getItem("access_token") || tokenRef.current}`,
-      });
-      const failed = [];
+  /* load realms + tenants (logic unchanged, plus realm list) */
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        setLoading(true);
+        const base = import.meta.env.VITE_API_USER_SERVICE_URL;
+        const headers = () => ({
+          Authorization: `Bearer ${localStorage.getItem("access_token") || tokenRef.current}`,
+        });
+        const failed = [];
 
-      const rr = await axios.get(`${base}/${clientId}/users/realms?realm=realm`, { headers: headers() });
-      const realms = rr.data.data.realms || [];
+        const rr = await axios.get(`${base}/${clientId}/users/realms?realm=realm`, { headers: headers() });
+        const realms = rr.data.data.realms || [];
 
-      const results = await Promise.all(
-        realms.map((r) =>
-          axios
-            .get(`${base}/${clientId}/users/realm?realm=${r}`, { headers: headers() })
-            .then((x) => (x.data.data.clients || []).map((c) => ({ ...c, realm: c.realm || r })))
-            .catch(() => { failed.push(r); return []; })
-        )
-      );
-      const list = [...new Map(results.flat().map((c) => [c.id, c])).values()];
+        const results = await Promise.all(
+          realms.map((r) =>
+            axios
+              .get(`${base}/${clientId}/users/realm?realm=${r}`, { headers: headers() })
+              .then((x) => (x.data.data.clients || []).map((c) => ({ ...c, realm: c.realm || r })))
+              .catch(() => { failed.push(r); return []; })
+          )
+        );
+        const list = [...new Map(results.flat().map((c) => [c.id, c])).values()];
 
-      if (cancelled) return;
-      setAllClients(list);
-      setCurrentPage(1);
-      if (failed.length) setToastMsg(`Could not load realm: ${failed.join(", ")}`);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      if (!cancelled) setLoading(false);
-    }
-  };
-  load();
-  return () => { cancelled = true; };
-}, [clientId]);
-  useEffect(() => { setCurrentPage(1); }, [selectedRealm]);
+        if (cancelled) return;
+        setRealmList(realms);
+        setAllClients(list);
+
+        const saved = localStorage.getItem("selected_client_realm");
+        if (!saved || (saved !== "all" && !realms.includes(saved))) {
+          const initial = realms[0] || "all";
+          setSelectedRealm(initial);
+          localStorage.setItem("selected_client_realm", initial);
+        }
+        if (failed.length) setToastMsg(`Could not load realm: ${failed.join(", ")}`);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [clientId]);
 
   /* active client from localStorage */
   useEffect(() => {
@@ -188,22 +171,38 @@ useEffect(() => {
     setActiveClient({ id, name });
   }, []);
 
-  /* filtering & pagination */
-  const filtered = useMemo(() => {
-    const q = searchQuery.toLowerCase();
-    return clients.filter((c) => (c.name || "").toLowerCase().includes(q));
-  }, [clients, searchQuery]);
+  const handleLeave = () => {
+    localStorage.removeItem("selected_client_id");
+    localStorage.removeItem("selected_client_name");
+    window.dispatchEvent(new Event("selected-client-changed"));
+    setActiveClient(null);
+  };
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / itemsPerPage));
-  const paginatedClients = filtered.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
+  const changeRealm = (r) => {
+    setSelectedRealm(r);
+    localStorage.setItem("selected_client_realm", r);
+    localStorage.removeItem("selected_client_id");
+    localStorage.removeItem("selected_client_name");
+    window.dispatchEvent(new Event("storage"));
+    setActiveClient(null);
+  };
+
+  const onSort = (field) =>
+    setSort((s) => (s.field === field ? { field, dir: s.dir === "asc" ? "desc" : "asc" } : { field, dir: "asc" }));
+
+  /* filter + sort — everything on one page, no pagination */
+  const rows = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    const list = clients.filter((c) => (c.name || "").toLowerCase().includes(q));
+    const k = sort.field;
+    list.sort((a, b) => String(a[k] || "").localeCompare(String(b[k] || ""), undefined, { sensitivity: "base" }));
+    return sort.dir === "asc" ? list : list.reverse();
+  }, [clients, searchQuery, sort]);
 
   const handleExport = () => {
     setExporting(true);
     setTimeout(() => {
-      const ok = exportToExcel(filtered, selectedRealm, activeClient?.id);
+      const ok = exportToExcel(rows, selectedRealm, activeClient?.id);
       setToastMsg(ok ? "Excel file downloaded" : "Export failed. Please try again.");
       setExporting(false);
     }, 300);
@@ -214,170 +213,197 @@ useEffect(() => {
     ? screenIds
     : [...(screenIds || []), "super_user_v1"];
 
+  const activeRealm = allClients.find((c) => c.id === activeClient?.id)?.realm;
+
   return (
-    <div className="relative h-[calc(100vh-4rem)] bg-canvas font-inter text-ink flex overflow-hidden">
+    <div className="h-[calc(100dvh-var(--header-h,4rem)-var(--footer-h,0px))] bg-canvas font-inter text-ink flex flex-col overflow-hidden">
       <Toast message={toastMsg} onDone={() => setToastMsg("")} />
 
-      {/* ══════════ LEFT: tenant list ══════════ */}
-      <aside
-        className="flex-shrink-0 flex flex-col bg-surface border-r border-line
-                   transition-all duration-300 ease-in-out overflow-hidden"
-        style={{ width: sidebarOpen ? SIDEBAR_W : 0 }}
-      >
-        <div style={{ width: SIDEBAR_W }} className="flex flex-col h-full">
-          {/* Header */}
-          <div className="px-panel pt-3 pb-2 border-b border-line-soft flex-shrink-0">
-            <div className="flex items-start justify-between gap-item-sm">
-              <div className="min-w-0">
-                <h2 className="ui-panel-title !m-0 capitalize truncate">
-                  {selectedRealm || "Tenants"}
+      {/* ══════════ TOP: realm chips ══════════ */}
+      {!activeClient?.id && (
+      <div className="shrink-0 bg-surface border-b border-line px-3 sm:px-5 py-3">
+        <div className="flex gap-2 overflow-x-auto scrollbar-hide">
+          {loading && realmList.length === 0 &&
+            [1, 2, 3, 4].map((i) => <div key={i} className="h-10 w-28 rounded-full bg-brand-soft animate-pulse shrink-0" />)}
+          {(realmList.length > 0 ? ["all", ...realmList] : []).map((r) => {
+            const on = r === selectedRealm;
+            return (
+              <button
+                key={r}
+                type="button"
+                onClick={() => changeRealm(r)}
+                aria-pressed={on}
+                className={`shrink-0 flex items-center gap-2 h-10 pl-4 pr-3 rounded-full border text-ui font-bold capitalize transition-colors
+                  ${on ? "bg-brand text-white border-brand shadow-button" : "bg-surface text-ink-soft border-line hover:border-brand-ring hover:text-brand-dark"}`}
+              >
+                {r}
+                <span className={`min-w-[1.5rem] h-6 px-1.5 rounded-full grid place-items-center text-micro font-bold
+                  ${on ? "bg-white/25 text-white" : "bg-brand-light text-brand-dark"}`}>
+                  {countFor(r)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      )}
+
+      {/* ══════════ TENANT TABLE (all on one page) ══════════ */}
+      {!activeClient?.id && (
+        <div className="flex-1 min-h-0 p-3 sm:p-5">
+          <section className="h-full flex flex-col bg-surface border border-line rounded-panel shadow-panel overflow-hidden">
+
+            {/* Panel header */}
+            <div className="shrink-0 flex flex-wrap items-center gap-3 px-4 pt-4 pb-3">
+              <div className="mr-auto min-w-0">
+                <h2 className="text-panel-title text-brand-dark capitalize truncate">
+                  {selectedRealm === "all" ? "All Tenants" : `${selectedRealm} Tenants`}
                 </h2>
-                <p className="text-micro text-ink-muted mt-0.5">
-                  {filtered.length} tenant{filtered.length !== 1 ? "s" : ""}
-                </p>
+                <p className="text-ui-sm text-ink-muted">Select a tenant to open its order screen</p>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Search tenants"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="ui-input"
+                />
               </div>
               <button
                 type="button"
-                className="ui-btn ui-btn-config !h-7 !px-2"
+                className="ui-btn ui-btn-config gap-1.5"
                 onClick={handleExport}
-                disabled={exporting || loading || filtered.length === 0}
+                disabled={exporting || loading || rows.length === 0}
                 title="Export to Excel"
               >
-                <Icon d={IC.export} size={13} />
+                <Download size={15} /> <span className="hidden sm:inline">Export</span>
               </button>
             </div>
 
-            <div className="relative mt-2">
-              <Icon d={IC.search} size={13}
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-faint pointer-events-none" />
-              <input
-                type="text"
-                placeholder="Search tenants"
-                value={searchQuery}
-                onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-                className="ui-input"
-              />
-            </div>
-          </div>
+            {/* Table */}
+            <div className="flex-1 min-h-0 overflow-auto px-4">
+              <table className="w-full min-w-[34rem] border-separate border-spacing-0 text-ui">
+                <thead>
+                  <tr>
+                    <th className="sticky top-0 z-10 bg-brand-light rounded-l-panel px-4 py-3 text-left text-ui font-bold text-brand-dark w-14">#</th>
+                    <SortTh label="Tenant name" field="name" sort={sort} onSort={onSort} className="sticky top-0 z-10 bg-brand-light" />
+                    <SortTh label="Realm" field="realm" sort={sort} onSort={onSort} className="sticky top-0 z-10 bg-brand-light hidden sm:table-cell" />
+                    <th className="sticky top-0 z-10 bg-brand-light px-4 py-3 text-left text-ui font-bold text-brand-dark hidden lg:table-cell">Tenant ID</th>
+                    <th className="sticky top-0 z-10 bg-brand-light rounded-r-panel px-4 py-3 text-right text-ui font-bold text-brand-dark">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading &&
+                    Array.from({ length: 8 }).map((_, i) => (
+                      <tr key={i}>
+                        <td colSpan={5} className="px-4 py-3 border-b border-line-soft">
+                          <div className="h-8 rounded-lg bg-brand-soft animate-pulse" />
+                        </td>
+                      </tr>
+                    ))}
 
-          {/* List */}
-          <div className="flex-1 overflow-y-auto py-1">
-            {loading ? (
-              <div className="px-1.5 pt-1 space-y-0.5">
-                {Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} />)}
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
-                <div className="w-10 h-10 rounded-full bg-brand-light border border-brand-line flex items-center justify-center mb-item">
-                  <Icon d={IC.store} size={18} className="text-brand" />
-                </div>
-                <p className="text-ui font-bold text-brand-dark">No tenants found</p>
-                <p className="ui-hint">Pick a realm or clear the search.</p>
-              </div>
-            ) : (
-              <div className="px-1.5 pb-2 space-y-0.5">
-                {paginatedClients.map((client) => {
-                  const isActive = activeClient?.id === client.id;
-                  return (
-                    <button
-                      key={client.id}
-                      type="button"
-                      onClick={() => handleEnter(client.id, client.name)}
-                      className={`w-full flex items-center gap-item px-2.5 py-2 rounded-button-sm text-left
-                                  border transition-colors duration-fast group
-                                  ${isActive
-                                    ? "bg-brand-light border-brand-line"
-                                    : "border-transparent hover:bg-brand-light"}`}
-                    >
-                      <Avatar name={client.name} />
-                      <div className="flex-1 min-w-0">
-                        <p className={`text-ui font-bold truncate leading-tight ${isActive ? "text-brand-dark" : "text-ink"}`}>
-                          {client.name}
-                        </p>
-                        <p className="text-micro text-ink-muted mt-0.5 truncate">
-                          {client.realm}
-                        </p>
-                      </div>
-                      {isActive ? (
-                        <span className="w-dot h-dot rounded-full bg-state-vacant flex-shrink-0" />
-                      ) : (
-                        <Icon d={IC.arrowRight} size={12}
-                          className="text-ink-faint group-hover:text-brand flex-shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                  {!loading && rows.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-16 text-center">
+                        <div className="w-12 h-12 mx-auto rounded-full bg-brand-light border border-brand-line grid place-items-center mb-2">
+                          <Store size={20} className="text-brand" />
+                        </div>
+                        <p className="text-body font-bold text-brand-dark">No tenants found</p>
+                        <p className="text-ui text-ink-muted">Pick another realm or clear the search.</p>
+                      </td>
+                    </tr>
+                  )}
 
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="px-panel py-2 border-t border-line-soft flex items-center justify-between flex-shrink-0">
-              <button type="button" className="ui-btn !h-7 !px-2"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1} aria-label="Previous page">
-                <Icon d={IC.chevronLeft} size={13} />
-              </button>
-              <span className="text-micro text-ink-muted font-semibold">
-                {currentPage} / {totalPages}
-              </span>
-              <button type="button" className="ui-btn !h-7 !px-2"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages} aria-label="Next page">
-                <Icon d={IC.chevronRight} size={13} />
-              </button>
+                  {!loading &&
+                    rows.map((c, i) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => handleEnter(c.id, c.name)}
+                        className="group cursor-pointer odd:bg-surface even:bg-canvas hover:bg-brand-light transition-colors"
+                      >
+                        <td className="px-4 py-3 border-b border-line-soft text-ink-muted">{i + 1}</td>
+                        <td className="px-4 py-3 border-b border-line-soft">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Avatar name={c.name} />
+                            <div className="min-w-0">
+                              <p className="font-bold text-ink truncate">{c.name}</p>
+                              <p className="text-ui-sm text-ink-muted capitalize sm:hidden">{c.realm}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 border-b border-line-soft hidden sm:table-cell">
+                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-state-vacant-bg text-state-vacant text-micro font-bold capitalize">
+                            {c.realm}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 border-b border-line-soft hidden lg:table-cell font-mono text-ui-sm text-ink-muted">
+                          <span className="block max-w-[14rem] truncate">{c.id}</span>
+                        </td>
+                        <td className="px-4 py-3 border-b border-line-soft text-right">
+                          <span className="inline-flex items-center gap-1 text-ui font-bold text-brand-dark group-hover:text-brand">
+                            Open POS <ArrowUpRight size={15} />
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
             </div>
-          )}
+
+            {/* Footer count */}
+            <div className="shrink-0 px-4 py-2.5 border-t border-line-soft text-ui-sm text-ink-muted">
+              Showing {rows.length} of {clients.length} tenant{clients.length !== 1 ? "s" : ""}
+            </div>
+          </section>
         </div>
-      </aside>
+      )}
 
-      {/* ══════════ Sidebar toggle ══════════ */}
-      <button
-        type="button"
-        onClick={() => setSidebarOpen((v) => !v)}
-        className="absolute top-1/2 -translate-y-1/2 z-30 w-5 h-10 bg-surface border border-line
-                   rounded-r-button-sm flex items-center justify-center shadow-panel
-                   text-ink-muted hover:text-brand hover:bg-brand-light"
-        style={{ left: sidebarOpen ? SIDEBAR_W : 0, transition: "left .3s ease" }}
-        title={sidebarOpen ? "Collapse tenant list" : "Expand tenant list"}
-      >
-        <Icon d={sidebarOpen ? IC.chevronLeft : IC.chevronRight} size={11} />
-      </button>
-
-      {/* ══════════ RIGHT: POS ══════════ */}
-      <div className="flex-1 min-w-0 overflow-hidden">
-        {activeClient?.id ? (
-          <Order_Place
-            key={activeClient.id}              /* remount on tenant switch */
-            clientId={activeClient.id}
-            token={token}
-            onOrderUpdate={() => {}}
-            realm={allClients.find((c) => c.id === activeClient.id)?.realm || (selectedRealm === "all" ? undefined : selectedRealm)}
-            screenIds={posScreenIds}
-          />
-        ) : (
-          <div className="h-full flex items-center justify-center px-page-x">
-            <div className="ui-panel !mb-0 max-w-sm w-full text-center py-section">
-              <div className="w-12 h-12 mx-auto rounded-full bg-brand-light border border-brand-line flex items-center justify-center mb-item">
-                <Icon d={IC.store} size={22} className="text-brand" />
-              </div>
-              <h3 className="ui-panel-title !mb-1">No tenant selected</h3>
-              <p className="ui-hint !mt-0">
-                {selectedRealm
-                  ? `Pick a tenant from the ${selectedRealm === "all" ? "" : selectedRealm + " "}list to open the POS.`
-                  : "Choose a realm at the top, then pick a tenant."}
-              </p>
-              {!sidebarOpen && (
-                <button type="button" className="ui-btn ui-btn-primary mt-item"
-                  onClick={() => setSidebarOpen(true)}>
-                  Show tenant list
-                </button>
-              )}
+      {/* ══════════ POS ══════════ */}
+      {activeClient?.id && (
+        <>
+          <div className="shrink-0 bg-surface border-b border-line px-3 sm:px-5 py-2 flex items-center gap-3">
+            <button type="button" onClick={handleLeave} aria-label="Back to tenant list"
+              className="ui-btn !h-9 gap-1.5 shrink-0">
+              <ArrowLeft size={16} /> <span className="hidden sm:inline">Tenants</span>
+            </button>
+            <Avatar name={activeClient.name} />
+            <div className="min-w-0">
+              <p className="text-body font-extrabold text-ink truncate leading-tight">{activeClient.name}</p>
+              <p className="text-ui-sm text-ink-muted capitalize truncate">{activeRealm || selectedRealm}</p>
             </div>
+
+            {/* quick switch */}
+            <select
+              value={activeClient.id}
+              onChange={(e) => {
+                const c = allClients.find((x) => x.id === e.target.value);
+                if (c) handleEnter(c.id, c.name);
+              }}
+              className="ml-auto h-9 max-w-[45%] sm:max-w-[16rem] rounded-button-sm border border-brand-line bg-surface text-ui font-semibold text-ink px-2 focus:outline-none focus:border-brand-ring"
+              aria-label="Switch tenant"
+            >
+              {rows.some((c) => c.id === activeClient.id) ? null : (
+                <option value={activeClient.id}>{activeClient.name}</option>
+              )}
+              {rows.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
           </div>
-        )}
-      </div>
+
+          <div className="flex-1 min-h-0">
+            <Order_Place
+              key={activeClient.id}              /* remount on tenant switch */
+              embedded
+              clientId={activeClient.id}
+              token={token}
+              onOrderUpdate={() => {}}
+              realm={activeRealm || (selectedRealm === "all" ? undefined : selectedRealm)}
+              screenIds={posScreenIds}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 };
