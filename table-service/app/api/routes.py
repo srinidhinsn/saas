@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Header, Path
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, func
 from typing import List
 import uuid
 from pydantic import BaseModel, Field
@@ -12,7 +12,7 @@ from entity.table_entity import DiningTable , Tables
 from models.response_model import ResponseModel 
 from models.saas_context import SaasContext
 from utils.auth import verify_token
-from utils.services import add_master_value , get_master_values ,delete_master_value
+from utils.services import add_master_value , get_master_values ,delete_master_value, rename_master_value
 import io
 import os
 import re
@@ -131,6 +131,35 @@ def delete_config(id: int, client_id: str, db: Session = Depends(get_db)):
 
     return {"message": "Deleted"}
 
+@router.put("/config/{id}")
+def update_config(id: int, data: TablesModel, db: Session = Depends(get_db)):
+
+    config = db.query(Tables).filter(
+        Tables.id == id,
+        Tables.client_id == data.client_id
+    ).first()
+
+    if not config:
+        raise HTTPException(404, "Not found")
+
+    duplicate = db.query(Tables).filter(
+        Tables.client_id == data.client_id,
+        Tables.section == data.section,
+        Tables.zone == data.zone,
+        Tables.id != id
+    ).first()
+
+    if duplicate:
+        raise HTTPException(status_code=409, detail="Already exists")
+
+    config.section = data.section
+    config.zone = data.zone
+
+    db.commit()
+    db.refresh(config)
+
+    return config
+
 
 @router.get("/table-types")
 def get_table_types(client_id: str, category_id: str,context: SaasContext = Depends(verify_token),db: Session = Depends(get_db)):
@@ -149,6 +178,28 @@ def delete_table_type(client_id: str, category_id: str, value: str,context: Saas
     data = delete_master_value(db, client_id, category_id, value)
 
     return ResponseModel(screen_id=context.screen_id,status="success",message="Config deleted",data=data)
+
+@router.put("/table-types")
+def rename_table_type(client_id: str, category_id: str, old_value: str, new_value: str,
+                      context: SaasContext = Depends(verify_token), db: Session = Depends(get_db)):
+    old = old_value.strip().lower()
+    new = new_value.strip().lower()
+
+    # commit=False so the rename + cascade below are ONE transaction
+    data = rename_master_value(db, client_id, category_id, old, new, commit=False)
+    data = list(data)
+
+    # configs store the zone / section as plain strings -> keep them in sync
+    if category_id in ("zone", "section") and old != new:
+        col = getattr(Tables, category_id)
+        db.query(Tables).filter(
+            Tables.client_id == client_id,
+            func.lower(col) == old
+        ).update({category_id: new}, synchronize_session=False)
+
+    db.commit()
+
+    return ResponseModel(screen_id=context.screen_id, status="success", message="Config updated", data=data)
 
 
 
