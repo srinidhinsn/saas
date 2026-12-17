@@ -756,7 +756,7 @@ export default function StockRecipeManager({ clientId: propClientId, token: prop
   }, [activeTab, stocks, enhancedStocks, menuItems, inventoryCategories, recipe]);
 
   return (
-    <div className="ui-page">
+    <div className="ui-page p-2">
       <div className="mx-auto w-full">
         <div className="ui-panel flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex gap-3 items-center">
