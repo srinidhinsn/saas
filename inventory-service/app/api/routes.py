@@ -13,7 +13,7 @@ from utils.auth import verify_token
 from services import service
 from utils.transaction import _compute_current_stock, create_transaction, _convert , TxPayload
 from sqlalchemy import text
-from utils.services import add_master_value , get_master_values ,delete_master_value
+from utils.services import add_master_value , get_master_values ,delete_master_value, rename_master_value
 
 # -------------------- CONFIG --------------------
 router = APIRouter()
@@ -841,3 +841,10 @@ def delete_item_type(client_id: str, category_id: str, value: str,context: SaasC
     data = delete_master_value(db, client_id, category_id, value)
 
     return ResponseModel(screen_id=context.screen_id,status="success",message="Config deleted",data=data)
+
+@router.put("/item-types")
+def rename_item_type(client_id: str, category_id: str, old_value: str, new_value: str,
+                     context: SaasContext = Depends(verify_token), db: Session = Depends(get_db)):
+    data = rename_master_value(db, client_id, category_id, old_value, new_value)
+
+    return ResponseModel(screen_id=context.screen_id, status="success", message="Config updated", data=data)
