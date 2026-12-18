@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
-import { FaTimes, FaPlus } from "react-icons/fa";
+import { FaTimes, FaPlus, FaPen, FaCheck } from "react-icons/fa";
 import { IoSettingsOutline } from "react-icons/io5";
 import { menuCache } from "../../utils/Menu-utils/menuCache";
 
@@ -16,8 +16,9 @@ const labelBase =
 const btnGreen =
   "ui-btn ui-btn-add shrink-0";
 const chipBase =
-  "flex items-center gap-1.5 bg-surface border border-brand-line pl-3 pr-2 py-1 rounded-badge text-ui text-ink shadow-button";
-const chipRemove =
+  "flex items-center gap-1 bg-surface border border-brand-line pl-3 pr-1.5 py-1 rounded-badge text-ui text-ink shadow-button";
+const chipEditing = " !border-brand-ring shadow-focus-ring";
+const chipAction =
   "w-5 h-5 flex items-center justify-center rounded-badge text-ink-muted hover:bg-brand-soft hover:text-brand-dark transition-colors";
 
 /* small reusable card wrapper */
@@ -35,6 +36,21 @@ const Card = ({ title, count, children }) => (
   </div>
 );
 
+/* Add / Update + Cancel buttons shared by all three forms */
+const ActionButtons = ({ editing, onSave, onCancel, disabled, className = "" }) => (
+  <div className={`flex gap-2 ${className}`}>
+    <button onClick={onSave} disabled={disabled} className={`${btnGreen} flex-1 sm:flex-none`}>
+      {editing ? <FaCheck size={11} /> : <FaPlus size={11} />}
+      <span>{editing ? "Update" : "Add"}</span>
+    </button>
+    {editing && (
+      <button onClick={onCancel} className="ui-btn shrink-0">
+        Cancel
+      </button>
+    )}
+  </div>
+);
+
 const MenuConfigModal = ({ show, onClose, clientId, token }) => {
   const [activeTab, setActiveTab] = useState("masters");
 
@@ -49,6 +65,11 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
   const [unitOptions, setUnitOptions] = useState([]);
   const [unitInput, setUnitInput] = useState("");
 
+  // which value is currently being edited (null = adding new)
+  const [editingDiet, setEditingDiet] = useState(null);
+  const [editingTiming, setEditingTiming] = useState(null);
+  const [editingUnit, setEditingUnit] = useState(null);
+
   // Price display: the master list (exact/round_up/round_down/...) is
   // fetched read-only from the same "price_rounding" category as everything
   // else here. It is NEVER added-to/deleted-from — we don't want the first
@@ -62,6 +83,9 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
   const dietaryOriginalRef = useRef([]);
   const timingOriginalRef = useRef([]);
   const unitOriginalRef = useRef([]);
+
+  // pending renames per category:  { originalValue: currentValue }
+  const renamesRef = useRef({ dietary_type: {}, available_timings: {}, units: {} });
 
   const auth = { Authorization: `Bearer ${token}` };
 
@@ -104,6 +128,7 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
       dietaryOriginalRef.current = freshDietary;
       timingOriginalRef.current = freshTimings;
       unitOriginalRef.current = freshUnits;
+      renamesRef.current = { dietary_type: {}, available_timings: {}, units: {} };
 
       if (!cachedUnits) menuCache.set("units", clientId, freshUnits);
 
@@ -117,7 +142,12 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
   };
 
   useEffect(() => {
-    if (show) fetchMasters();
+    if (show) {
+      fetchMasters();
+      cancelDietEdit();
+      cancelTimingEdit();
+      cancelUnitEdit();
+    }
   }, [show]);
 
   // ================= API CALLS (used only on Save) =================
@@ -135,28 +165,134 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
     });
   };
 
-  // ================= LOCAL ADD / DELETE (no API call) =================
+  const callRename = async (category, oldValue, newValue) => {
+    await axios.put(`${INV_URL}/${clientId}/inventory/item-types`, null, {
+      params: { category_id: category, old_value: oldValue, new_value: newValue },
+      headers: auth,
+    });
+  };
+
+  // ================= LOCAL ADD / DELETE / RENAME (no API call) =================
   const addLocalValue = (value, setter) => setter((prev) => [...prev, value]);
   const removeLocalValue = (value, setter) =>
     setter((prev) => prev.filter((v) => v !== value));
 
-  const addDietary = () => {
+  // Rename locally and remember original -> current so Save can send a PUT
+  // (keeps position, instead of add + delete).
+  const renameLocalValue = (category, originalRef, oldValue, newValue, setter) => {
+    setter((prev) => prev.map((v) => (v === oldValue ? newValue : v)));
+
+    const map = renamesRef.current[category];
+    const origin = Object.keys(map).find((k) => map[k] === oldValue) ?? oldValue;
+
+    if (!originalRef.current.includes(origin)) return; // item was added in this session
+    if (origin === newValue) delete map[origin];
+    else map[origin] = newValue;
+  };
+
+  // ---------- dietary ----------
+  const cancelDietEdit = () => {
+    setEditingDiet(null);
+    setDietInput("");
+  };
+
+  const startEditDiet = (v) => {
+    setEditingDiet(v);
+    setDietInput(v);
+  };
+
+  const removeDietary = (v) => {
+    removeLocalValue(v, setDietaryOptions);
+    if (editingDiet === v) cancelDietEdit();
+  };
+
+  const saveDietary = () => {
     const value = dietInput.trim().toLowerCase();
-    if (!value || dietaryOptions.includes(value)) return;
+    if (!value) return;
+
+    if (editingDiet) {
+      if (value !== editingDiet) {
+        if (dietaryOptions.includes(value)) return;
+        renameLocalValue("dietary_type", dietaryOriginalRef, editingDiet, value, setDietaryOptions);
+      }
+      cancelDietEdit();
+      return;
+    }
+
+    if (dietaryOptions.includes(value)) return;
     addLocalValue(value, setDietaryOptions);
     setDietInput("");
   };
 
-  const addUnit = () => {
+  // ---------- units ----------
+  const cancelUnitEdit = () => {
+    setEditingUnit(null);
+    setUnitInput("");
+  };
+
+  const startEditUnit = (v) => {
+    setEditingUnit(v);
+    setUnitInput(v);
+  };
+
+  const removeUnit = (v) => {
+    removeLocalValue(v, setUnitOptions);
+    if (editingUnit === v) cancelUnitEdit();
+  };
+
+  const saveUnit = () => {
     const value = unitInput.trim().toLowerCase();
-    if (!value || unitOptions.includes(value)) return;
+    if (!value) return;
+
+    if (editingUnit) {
+      if (value !== editingUnit) {
+        if (unitOptions.includes(value)) return;
+        renameLocalValue("units", unitOriginalRef, editingUnit, value, setUnitOptions);
+      }
+      cancelUnitEdit();
+      return;
+    }
+
+    if (unitOptions.includes(value)) return;
     addLocalValue(value, setUnitOptions);
     setUnitInput("");
   };
 
-  const addTiming = () => {
-    if (!timeInput || !timeStart || !timeEnd) return;
+  // ---------- timings ----------
+  const cancelTimingEdit = () => {
+    setEditingTiming(null);
+    setTimeInput("");
+    setTimeStart("");
+    setTimeEnd("");
+  };
+
+  const startEditTiming = (v) => {
+    const match = v.match(/^(.+)\((.+)-(.+)\)$/);
+    setEditingTiming(v);
+    setTimeInput(match?.[1] ?? v);
+    setTimeStart(match?.[2] ?? "");
+    setTimeEnd(match?.[3] ?? "");
+  };
+
+  const removeTiming = (v) => {
+    removeLocalValue(v, setTimingOptions);
+    if (editingTiming === v) cancelTimingEdit();
+  };
+
+  const saveTiming = () => {
+    if (!timeInput.trim() || !timeStart || !timeEnd) return;
     const value = `${timeInput.trim().toLowerCase()}(${timeStart}-${timeEnd})`;
+
+    if (editingTiming) {
+      if (value !== editingTiming) {
+        if (timingOptions.includes(value)) return;
+        renameLocalValue("available_timings", timingOriginalRef, editingTiming, value, setTimingOptions);
+      }
+      cancelTimingEdit();
+      return;
+    }
+
+    if (timingOptions.includes(value)) return;
     addLocalValue(value, setTimingOptions);
     setTimeInput("");
     setTimeStart("");
@@ -180,9 +316,17 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
       ];
 
       for (const { category, current, original } of diffs) {
-        const added = current.filter((v) => !original.includes(v));
-        const removed = original.filter((v) => !current.includes(v));
+        // renames that are still valid (original still exists, new name is present)
+        const renames = Object.entries(renamesRef.current[category] || {}).filter(
+          ([o, n]) => o !== n && original.includes(o) && current.includes(n)
+        );
+        const renamedOld = new Set(renames.map(([o]) => o));
+        const renamedNew = new Set(renames.map(([, n]) => n));
 
+        const added = current.filter((v) => !original.includes(v) && !renamedNew.has(v));
+        const removed = original.filter((v) => !current.includes(v) && !renamedOld.has(v));
+
+        for (const [o, n] of renames) await callRename(category, o, n);
         for (const v of added) await callAdd(category, v);
         for (const v of removed) await callDelete(category, v);
       }
@@ -190,6 +334,7 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
       dietaryOriginalRef.current = dietaryOptions;
       timingOriginalRef.current = timingOptions;
       unitOriginalRef.current = unitOptions;
+      renamesRef.current = { dietary_type: {}, available_timings: {}, units: {} };
 
       menuCache.set("units", clientId, unitOptions);
       menuCache.set("selected_price_rounding", clientId, selectedPriceRounding);
@@ -252,18 +397,19 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
                   <input
                     value={dietInput}
                     onChange={(e) => setDietInput(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && addDietary()}
-                    placeholder="Add dietary type"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") saveDietary();
+                      if (e.key === "Escape" && editingDiet) cancelDietEdit();
+                    }}
+                    placeholder={editingDiet ? "Edit dietary type" : "Add dietary type"}
                     className={inputBase}
                   />
-                  <button
-                    onClick={addDietary}
+                  <ActionButtons
+                    editing={!!editingDiet}
+                    onSave={saveDietary}
+                    onCancel={cancelDietEdit}
                     disabled={!dietInput.trim()}
-                    className={btnGreen}
-                  >
-                    <FaPlus size={11} />
-                    <span>Add</span>
-                  </button>
+                  />
                 </div>
 
                 <div className="flex flex-wrap gap-2 min-h-[32px]">
@@ -271,11 +417,18 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
                     <span className="text-ui-sm text-ink-muted italic">No dietary types yet</span>
                   ) : (
                     dietaryOptions.map((v) => (
-                      <span key={v} className={chipBase}>
+                      <span key={v} className={chipBase + (editingDiet === v ? chipEditing : "")}>
                         {v}
                         <button
-                          onClick={() => removeLocalValue(v, setDietaryOptions)}
-                          className={chipRemove}
+                          onClick={() => startEditDiet(v)}
+                          className={chipAction}
+                          aria-label={`Edit ${v}`}
+                        >
+                          <FaPen size={9} />
+                        </button>
+                        <button
+                          onClick={() => removeDietary(v)}
+                          className={chipAction}
                           aria-label={`Remove ${v}`}
                         >
                           <FaTimes size={10} />
@@ -316,14 +469,13 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
                       className={inputBase}
                     />
                   </div>
-                  <button
-                    onClick={addTiming}
-                    disabled={!timeInput || !timeStart || !timeEnd}
-                    className={`${btnGreen} col-span-2 sm:col-span-1`}
-                  >
-                    <FaPlus size={11} />
-                    <span>Add</span>
-                  </button>
+                  <ActionButtons
+                    className="col-span-2 sm:col-span-1"
+                    editing={!!editingTiming}
+                    onSave={saveTiming}
+                    onCancel={cancelTimingEdit}
+                    disabled={!timeInput.trim() || !timeStart || !timeEnd}
+                  />
                 </div>
 
                 <div className="flex flex-wrap gap-2 min-h-[32px]">
@@ -338,7 +490,7 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
                     const end = match?.[3] ?? null;
 
                     return (
-                      <span key={v} className={chipBase}>
+                      <span key={v} className={chipBase + (editingTiming === v ? chipEditing : "")}>
                         <span className="font-semibold capitalize">{name}</span>
                         {start && end && (
                           <span className="text-micro px-1.5 py-0.5 rounded-badge bg-brand-light text-brand-dark border border-brand-line">
@@ -346,8 +498,15 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
                           </span>
                         )}
                         <button
-                          onClick={() => removeLocalValue(v, setTimingOptions)}
-                          className={chipRemove}
+                          onClick={() => startEditTiming(v)}
+                          className={chipAction}
+                          aria-label={`Edit ${name}`}
+                        >
+                          <FaPen size={9} />
+                        </button>
+                        <button
+                          onClick={() => removeTiming(v)}
+                          className={chipAction}
                           aria-label={`Remove ${name}`}
                         >
                           <FaTimes size={10} />
@@ -364,18 +523,19 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
                   <input
                     value={unitInput}
                     onChange={(e) => setUnitInput(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && addUnit()}
-                    placeholder="Add unit (e.g. g, kg, pcs)"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") saveUnit();
+                      if (e.key === "Escape" && editingUnit) cancelUnitEdit();
+                    }}
+                    placeholder={editingUnit ? "Edit unit" : "Add unit (e.g. g, kg, pcs)"}
                     className={inputBase}
                   />
-                  <button
-                    onClick={addUnit}
+                  <ActionButtons
+                    editing={!!editingUnit}
+                    onSave={saveUnit}
+                    onCancel={cancelUnitEdit}
                     disabled={!unitInput.trim()}
-                    className={btnGreen}
-                  >
-                    <FaPlus size={11} />
-                    <span>Add</span>
-                  </button>
+                  />
                 </div>
 
                 <div className="flex flex-wrap gap-2 min-h-[32px]">
@@ -383,11 +543,18 @@ const MenuConfigModal = ({ show, onClose, clientId, token }) => {
                     <span className="text-ui-sm text-ink-muted italic">No units available</span>
                   ) : (
                     unitOptions.map((v) => (
-                      <span key={v} className={chipBase}>
+                      <span key={v} className={chipBase + (editingUnit === v ? chipEditing : "")}>
                         {v}
                         <button
-                          onClick={() => removeLocalValue(v, setUnitOptions)}
-                          className={chipRemove}
+                          onClick={() => startEditUnit(v)}
+                          className={chipAction}
+                          aria-label={`Edit ${v}`}
+                        >
+                          <FaPen size={9} />
+                        </button>
+                        <button
+                          onClick={() => removeUnit(v)}
+                          className={chipAction}
                           aria-label={`Remove ${v}`}
                         >
                           <FaTimes size={10} />
