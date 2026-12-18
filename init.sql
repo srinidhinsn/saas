@@ -643,3 +643,124 @@ ALTER TABLE client ADD COLUMN sub_client_ids TEXT[];
 UPDATE category
 SET sub_categories = array_cat(sub_categories, ARRAY['preferences'])
 WHERE id = 'users' AND client_id = 'saas';
+
+-- Dieatry type trigger
+-- Replace the dietary token only in the part after the last "__",
+-- so item names like "egg_curry" are left alone
+CREATE OR REPLACE FUNCTION rename_slug_dietary(p_slug text, p_old text, p_new text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN m IS NULL THEN p_slug
+    ELSE m[1] || '__' || array_to_string(
+           array_replace(
+             string_to_array(m[2], '+'),
+             regexp_replace(lower(p_old), '[-_\s]', '', 'g'),
+             regexp_replace(lower(p_new), '[-_\s]', '', 'g')
+           ), '+')
+  END
+  FROM (SELECT regexp_match(p_slug, '^(.*)__(.*)$') AS m) s;
+$$;
+
+CREATE OR REPLACE FUNCTION trg_dietary_type_rename()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_count int;
+  v_old text;
+  v_new text;
+BEGIN
+  -- A change in length is an add or delete, not a rename
+  IF cardinality(OLD.sub_categories) IS DISTINCT FROM cardinality(NEW.sub_categories) THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT count(*), min(o), min(n) INTO v_count, v_old, v_new
+  FROM unnest(OLD.sub_categories, NEW.sub_categories) AS t(o, n)
+  WHERE o IS DISTINCT FROM n;
+
+  IF v_count <> 1 OR v_new = ANY (OLD.sub_categories) THEN
+    RETURN NEW;
+  END IF;
+
+  UPDATE inventory
+  SET slug = rename_slug_dietary(slug, v_old, v_new), updated_at = now()
+  WHERE client_id = NEW.client_id
+    AND slug IS DISTINCT FROM rename_slug_dietary(slug, v_old, v_new);
+
+  UPDATE order_item
+  SET slug = rename_slug_dietary(slug, v_old, v_new)
+  WHERE client_id = NEW.client_id
+    AND slug IS DISTINCT FROM rename_slug_dietary(slug, v_old, v_new);
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS dietary_type_rename ON category;
+CREATE TRIGGER dietary_type_rename
+AFTER UPDATE OF sub_categories ON category
+FOR EACH ROW
+WHEN (NEW.id = 'dietary_type')
+EXECUTE FUNCTION trg_dietary_type_rename();
+
+
+-- available timings trigger
+
+-- Replace one timing token in the part after the last "__"
+CREATE OR REPLACE FUNCTION rename_slug_timing(p_slug text, p_old text, p_new text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN m IS NULL THEN p_slug
+    ELSE m[1] || '__' || array_to_string(
+           array_replace(string_to_array(m[2], '+'), p_old, p_new), '+')
+  END
+  FROM (SELECT regexp_match(p_slug, '^(.*)__(.*)$') AS m) s;
+$$;
+
+-- "Evening(16:00-22:00)" -> "evening"
+CREATE OR REPLACE FUNCTION timing_name(p_val text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT lower(trim(coalesce(substring(p_val from '^(.+)\('), p_val)));
+$$;
+
+CREATE OR REPLACE FUNCTION trg_timing_rename()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_count int;
+  v_old text;
+  v_new text;
+BEGIN
+  IF cardinality(OLD.sub_categories) IS DISTINCT FROM cardinality(NEW.sub_categories) THEN
+    RETURN NEW;  -- add or delete, not a rename
+  END IF;
+
+  SELECT count(*), min(timing_name(o)), min(timing_name(n)) INTO v_count, v_old, v_new
+  FROM unnest(OLD.sub_categories, NEW.sub_categories) AS t(o, n)
+  WHERE o IS DISTINCT FROM n;
+
+  -- only one entry changed, its name changed (not just the time range),
+  -- and the new name isn't already used by another timing
+  IF v_count <> 1 OR v_old = v_new
+     OR EXISTS (SELECT 1 FROM unnest(OLD.sub_categories) x WHERE timing_name(x) = v_new) THEN
+    RETURN NEW;
+  END IF;
+
+  UPDATE inventory
+  SET slug = rename_slug_timing(slug, v_old, v_new), updated_at = now()
+  WHERE client_id = NEW.client_id
+    AND slug IS DISTINCT FROM rename_slug_timing(slug, v_old, v_new);
+
+  UPDATE order_item
+  SET slug = rename_slug_timing(slug, v_old, v_new)
+  WHERE client_id = NEW.client_id
+    AND slug IS DISTINCT FROM rename_slug_timing(slug, v_old, v_new);
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS timing_rename ON category;
+CREATE TRIGGER timing_rename
+AFTER UPDATE OF sub_categories ON category
+FOR EACH ROW
+WHEN (NEW.id = 'available_timings')
+EXECUTE FUNCTION trg_timing_rename();
