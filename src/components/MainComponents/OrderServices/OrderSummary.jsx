@@ -54,7 +54,6 @@ const ORDER_STATUS_BAR = {
   ready:     { dot: 'bg-status-ready' },
   served:    { dot: 'bg-status-served' },
   cancelled: { dot: 'bg-ink-faint' },
-  draft:     { dot: 'bg-line-strong' },
 };
 
 // Resolve the order mode from the order's own fields first (walk-in / delivery /
@@ -946,7 +945,7 @@ const OrderSummaryVisible = ({ clientId, token }) => {
       className="bg-canvas overflow-hidden flex flex-col"
       style={{ height: availHeight ? `${availHeight}px` : '100vh' }}
     >
-      <div className="mx-auto w-full max-w-[1600px] flex-1 min-h-0 px-3 sm:px-5 py-3 sm:py-4">
+      <div className="mx-auto w-full max-w-[1600px] flex-1 min-h-0 px-1 sm:px-1 py-1 sm:py-1">
 
         {loading ? (
           <div className="flex items-center justify-center py-24">
@@ -972,9 +971,6 @@ const OrderSummaryVisible = ({ clientId, token }) => {
                 {status}
               </span>
             ))}
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-badge bg-state-reserved" /> Draft
-            </span>
           </div>
                 }
                 overlayNoRowsTemplate={`<div class="p-6 text-sm font-medium text-ink-muted">${searchText ? 'No orders match your search' : 'No orders found'}</div>`}

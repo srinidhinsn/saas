@@ -1202,7 +1202,7 @@ function Analytics({ clientId: propClientId, token: propToken, subscription: pro
 
   return (
     <div className="min-h-screen bg-canvas font-sans text-ink">
-      <main className="max-w-page mx-auto px-page-x pb-page-b">
+      <main className="max-w-page mx-auto p-1">
         <div className="sticky top-1 z-30 bg-surface -mx-page-x">
           <header className="h-[54px] flex items-center justify-between px-6 border-b border-line-divider bg-surface">
             <h1 className="text-page-title text-brand-dark">TEKHAWK Intelligent Analytics</h1>

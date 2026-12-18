@@ -11,6 +11,7 @@ import { Eye, Lock, Printer } from 'lucide-react';
 import ImagePreview from '../../utils/ImagePreview';
 import CustomerAutocomplete from '../BillingServices/CustomerAutocomplete';
 import { parseISTTimestamp } from '../../utils/dateRange';
+import HRSelect from '../../utils/styles/HRSelect';
 
 export const TABLE_STATUS_CONFIG = {
   vacant: { clickable: true, bg: 'bg-action-success', border: 'border-border-default', badge: 'bg-green-100 text-action-success' },
@@ -983,90 +984,153 @@ export const TableReservation = ({
 
   const modeBtn = (active) => `ui-tab inline-flex items-center gap-1 ${active ? 'ui-tab-active' : ''}`;
 
+  const orderModeOptions = [
+  hasDinein && { value: 'dinein', label: 'Dine In' },
+  hasWalkin && { value: 'walkin', label: 'Walk In' },
+  hasTakeaway && { value: 'takeaway', label: 'Takeaway' },
+  hasDelivery && { value: 'delivery', label: 'Delivery' },
+].filter(Boolean);
+
+const orderModeHandlers = {
+  dinein: onSelectDineIn,
+  walkin: onSelectWalkIn,
+  takeaway: onSelectTakeaway,
+  delivery: onSelectDelivery,
+};
+
+const zoneOptions = [
+  { value: 'all', label: 'All' },
+  ...sectionsFromDB.map(sec => ({ value: sec, label: sec })),
+];
+
+const tableOptions = [['all', 'All'], ['vacant', 'Vacant'], ['occupied', 'Occupied']]
+  .map(([key, label]) => ({ value: key, label: `${label} (${statusCounts[key]})` }));
+
   return (
-    <div className="ui-page !min-h-0 h-[calc(100vh-4rem)] overflow-y-auto">
+    <div className="ui-page p-2 !min-h-0 h-[calc(100vh-4rem)] overflow-y-auto">
 
       {/* ── Filter bar ── */}
-      <section className="ui-panel sticky top-0 z-10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="ui-tabs" role="group" aria-label="Filter by section">
-            <button
-              type="button"
-              aria-pressed={selectedSections.length === 0 && selectedZones.length === 0}
-              onClick={() => { setSelectedSections([]); setSelectedZones([]); }}
-              className={`ui-tab ${selectedSections.length === 0 && selectedZones.length === 0 ? 'ui-tab-active' : ''}`}
-            >
-              All
-            </button>
-            {sectionsFromDB.map(sec => (
-              <button
-                key={sec}
-                type="button"
-                aria-pressed={selectedSections.includes(sec)}
-                onClick={() => toggleFilter(sec, setSelectedSections)}
-                className={`ui-tab ${selectedSections.includes(sec) ? 'ui-tab-active' : ''}`}
-              >
-                {sec}
-              </button>
-            ))}
-            {/* {zonesFromDB.map(zone => (
-              <button
-                key={zone}
-                type="button"
-                aria-pressed={selectedZones.includes(zone)}
-                onClick={() => toggleFilter(zone, setSelectedZones)}
-                className={`ui-toggle-btn ${selectedZones.includes(zone) ? 'ui-toggle-btn-active' : ''}`}
-              >
-                {zone}
-              </button>
-            ))} */}
-          </div>
-          {orderMode === 'dinein' && (
-            <div className="ui-tabs" role="group" aria-label="Filter tables by status">
-              {[['all', 'All'],['vacant', 'Vacant'],['occupied', 'Occupied'],].map(([key, label]) => (
-                <button  key={key} type="button"aria-pressed={statusFilter === key}onClick={() => onStatusFilterChange?.(key)}
-                        className={`ui-tab ${statusFilter === key ? 'ui-tab-active' : ''}`}>
-                          {label} ({statusCounts[key]})
-                </button>
-              ))}</div> 
-              )}
-          <div className="flex items-center gap-x-3 gap-y-1 text-micro text-ink-muted">
-          {Object.entries(ORDER_STATUS_BAR).map(([status, s]) => (
-            <span key={status} className="inline-flex items-center gap-1 capitalize">
-              <span className={`h-2 w-2 rounded-badge ${s.dot}`} />
-              {status}
-            </span>
-          ))}
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-badge bg-state-reserved" /> Draft
-          </span>
-        </div>
+      <section className="ui-panel sticky top-0 z-10 max-md:!p-2">
 
-          {/* Order-mode toggle */}
-          <div className="ui-tabs" role="group" aria-label="Order type">
-            {hasDinein && (
-              <button type="button" aria-pressed={orderMode === 'dinein'} onClick={onSelectDineIn} className={modeBtn(orderMode === 'dinein')}>
-                Dine In
-              </button>
-            )}
-            {hasWalkin && (
-              <button type="button" aria-pressed={orderMode === 'walkin'} onClick={onSelectWalkIn} className={modeBtn(orderMode === 'walkin')}>
-                <User size={12} /> Walk In
-              </button>
-            )}
-            {hasTakeaway && (
-              <button type="button" aria-pressed={orderMode === 'takeaway'} onClick={onSelectTakeaway} className={modeBtn(orderMode === 'takeaway')}>
-                <Package size={12} /> Takeaway
-              </button>
-            )}
-            {hasDelivery && (
-              <button type="button" aria-pressed={orderMode === 'delivery'} onClick={onSelectDelivery} className={modeBtn(orderMode === 'delivery')}>
-                <Truck size={12} /> Delivery
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
+ {/* ================= MOBILE: dropdown filters (below md) ================= */}
+<div className="grid grid-cols-2 gap-2 md:hidden">
+  <HRSelect
+    label="Order Mode"
+    className="col-span-2"
+    value={orderMode}
+    options={orderModeOptions}
+    onChange={(v) => orderModeHandlers[v]?.()}
+  />
+
+  <HRSelect
+    label="Zones"
+    className={orderMode === 'dinein' ? '' : 'col-span-2'}
+    value={selectedSections[0] ?? 'all'}
+    options={zoneOptions}
+    onChange={(v) => {
+      setSelectedZones([]);
+      setSelectedSections(v === 'all' ? [] : [v]);
+    }}
+  />
+
+  {orderMode === 'dinein' && (
+    <HRSelect
+      label="Tables"
+      align="right"
+      value={statusFilter}
+      options={tableOptions}
+      onChange={(v) => onStatusFilterChange?.(v)}
+    />
+  )}
+
+  {/* Legend */}
+  <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-ink-muted">
+    {Object.entries(ORDER_STATUS_BAR)
+      .filter(([status]) => !['cancelled', 'canceled'].includes(status.toLowerCase()))
+      .map(([status, s]) => (
+        <span key={status} className="inline-flex items-center gap-1 capitalize">
+          <span className={`h-2 w-2 rounded-badge ${s.dot}`} />
+          {status}
+        </span>
+      ))}
+    <span className="inline-flex items-center gap-1">
+      <span className="h-2 w-2 rounded-badge bg-state-reserved" /> Draft
+    </span>
+  </div>
+</div>
+
+  {/* ================= DESKTOP: original tabs layout (md and up) ================= */}
+  <div className="hidden md:flex flex-wrap items-center justify-between gap-3">
+    <div className="ui-tabs" role="group" aria-label="Filter by section">
+      <button
+        type="button"
+        aria-pressed={selectedSections.length === 0 && selectedZones.length === 0}
+        onClick={() => { setSelectedSections([]); setSelectedZones([]); }}
+        className={`ui-tab ${selectedSections.length === 0 && selectedZones.length === 0 ? 'ui-tab-active' : ''}`}
+      >
+        All
+      </button>
+      {sectionsFromDB.map(sec => (
+        <button
+          key={sec}
+          type="button"
+          aria-pressed={selectedSections.includes(sec)}
+          onClick={() => toggleFilter(sec, setSelectedSections)}
+          className={`ui-tab ${selectedSections.includes(sec) ? 'ui-tab-active' : ''}`}
+        >
+          {sec}
+        </button>
+      ))}
+    </div>
+    {orderMode === 'dinein' && (
+      <div className="ui-tabs" role="group" aria-label="Filter tables by status">
+        {[['all', 'All'],['vacant', 'Vacant'],['occupied', 'Occupied'],].map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={statusFilter === key} onClick={() => onStatusFilterChange?.(key)}
+            className={`ui-tab ${statusFilter === key ? 'ui-tab-active' : ''}`}>
+            {label} ({statusCounts[key]})
+          </button>
+        ))}
+      </div>
+    )}
+    <div className="flex items-center gap-x-3 gap-y-1 text-micro text-ink-muted">
+      {Object.entries(ORDER_STATUS_BAR)
+        .filter(([status]) => !['cancelled', 'canceled'].includes(status.toLowerCase()))
+        .map(([status, s]) => (
+          <span key={status} className="inline-flex items-center gap-1 capitalize">
+            <span className={`h-2 w-2 rounded-badge ${s.dot}`} />
+            {status}
+          </span>
+        ))}
+      <span className="inline-flex items-center gap-1">
+        <span className="h-2 w-2 rounded-badge bg-state-reserved" /> Draft
+      </span>
+    </div>
+
+    {/* Order-mode toggle */}
+    <div className="ui-tabs" role="group" aria-label="Order type">
+      {hasDinein && (
+        <button type="button" aria-pressed={orderMode === 'dinein'} onClick={onSelectDineIn} className={modeBtn(orderMode === 'dinein')}>
+          Dine In
+        </button>
+      )}
+      {hasWalkin && (
+        <button type="button" aria-pressed={orderMode === 'walkin'} onClick={onSelectWalkIn} className={modeBtn(orderMode === 'walkin')}>
+          <User size={12} /> Walk In
+        </button>
+      )}
+      {hasTakeaway && (
+        <button type="button" aria-pressed={orderMode === 'takeaway'} onClick={onSelectTakeaway} className={modeBtn(orderMode === 'takeaway')}>
+          <Package size={12} /> Takeaway
+        </button>
+      )}
+      {hasDelivery && (
+        <button type="button" aria-pressed={orderMode === 'delivery'} onClick={onSelectDelivery} className={modeBtn(orderMode === 'delivery')}>
+          <Truck size={12} /> Delivery
+        </button>
+      )}
+    </div>
+  </div>
+</section>
 
       {/* ── Zones → sections → table cards ── */}
       {orderMode === 'dinein' && visibleZones.map(zone => {

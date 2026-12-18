@@ -14,6 +14,7 @@ import { getDietaryFromSlug, isItemActive, toSlugSegment, isPackagingCategoryId,
 import {useDietaryTypes, useTimings, useZoneConfig, useMenuData} from '../../utils/Menu-utils/useMenuData';
 import MenuExcelTools from './MenuExcelTools';
 import { IoSettingsOutline } from "react-icons/io5";
+import HRSelect from '../../utils/styles/HRSelect';
 
 const MenuManagement = ({ clientId, token,screenIds, userId, realm }) => {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1070,6 +1071,19 @@ const handleBulkUpdate = async () => {
     if (!selectedCategoryId) setSidebarCategories(categories);
   }, [selectedCategoryId, categories]);
 
+  const zoneOptions = [
+  { value: 'all', label: 'All' },
+  ...sections.map((s) => ({ value: String(s.id), label: `${s.zone} - ${s.section}` })),
+];
+
+const dietarySelectOptions = [
+  { value: 'all', label: `All (${menuItems.length})` },
+  ...dietaryOptions.map((type) => {
+    const key = type.toLowerCase().replace(/[-_\s]/g, '');
+    return { value: key, label: `${type} (${dietaryCounts[key] || 0})` };
+  }),
+];
+
   return (
     <div className="h-[90vh] bg-canvas overflow-hidden">
       <div className="mx-auto p-2">
@@ -1085,7 +1099,7 @@ const handleBulkUpdate = async () => {
           </div>
 
           <div className="lg:col-span-3 ui-panel !mb-0 h-[88.5vh] flex flex-col">
-            <div className="ui-tabs">
+                        <div className="ui-tabs max-md:hidden">
               <button  onClick={() => setZoneConfigId(null)}
                 className={`ui-tab ${zoneConfigId === null ? "ui-tab-active" : ""}`}>
                 All
@@ -1098,9 +1112,9 @@ const handleBulkUpdate = async () => {
                 </button>
               ))}
             </div>
-            <div className="flex gap-1 overflow-x-auto whitespace-nowrap">
+            <div className="flex gap-1 overflow-x-auto whitespace-nowrap max-md:hidden">
               <button  onClick={() => setSelectedDietary(null)}  className={`ui-tab ${!selectedDietary? "ui-tab-active": ''}`}>
-                       Dietary: All ({menuItems.length})
+                        All ({menuItems.length})
               </button>
               {dietaryOptions.map(type => {
                 const key = type.toLowerCase().replace(/[-_\s]/g, '');
@@ -1112,21 +1126,46 @@ const handleBulkUpdate = async () => {
                             {type} ({dietaryCounts[key] || 0})
                 </button> );})}
             </div>
+
+            {/* Mobile filters: search + zone + dietary side by side */}
+            <div className="grid grid-cols-[1.3fr_1fr_1fr] items-end gap-2 mb-3 md:hidden">
+              <div className="relative min-w-0">
+                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
+                <input  type="text"  value={searchQuery}  onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search…"
+                        aria-label="Search items"
+                        className="ui-input"/>
+              </div>
+              <HRSelect
+                label="Zones"
+                value={zoneConfigId === null ? 'all' : String(zoneConfigId)}
+                options={zoneOptions}
+                onChange={(v) => setZoneConfigId(v === 'all' ? null : (sections.find((s) => String(s.id) === String(v))?.id ?? null))}
+              />
+              <HRSelect
+                label="Type"
+                align="right"
+                value={selectedDietary ?? 'all'}
+                options={dietarySelectOptions}
+                onChange={(v) => setSelectedDietary(v === 'all' ? null : v)}
+              />
+            </div>
+
             {/* Header */}
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between mb-4">
               <div className="flex-shrink-0 flex items-center gap-2">
-                <h2 className="text-panel-title text-brand-dark">
-                  {getSelectedCategoryNameById() || 'All Categories'}
-                  <span className="text-ui-sm ml-2 font-normal text-ink-muted">({filteredItems.length})</span>
-                </h2>
+                  {/* <h2 className="text-panel-title text-brand-dark">
+                    {getSelectedCategoryNameById() || 'All Categories'}
+                    <span className="text-ui-sm ml-2 font-normal text-ink-muted">({filteredItems.length})</span>
+                  </h2> */}
                 {isComboCategory && (
                   <span className="ui-pill border border-brand-line">
                     Combo
                   </span>
                 )}
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end lg:flex-nowrap lg:gap-2">
-                <div className="relative w-full sm:w-56">
+              <div className="flex flex-col gap-2 mt-2 sm:flex-row sm:items-center sm:justify-end lg:flex-nowrap lg:gap-2">
+                <div className="relative w-full sm:w-56 max-md:hidden">
                   <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
                   <input  ref={searchInputRef}  type="text"  value={searchQuery}  onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Search items…"

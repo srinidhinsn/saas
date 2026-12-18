@@ -322,9 +322,9 @@ export default function CounterManager({ clientId, token }) {
   };
 
   return (
-    <div className="ui-page">
-      <div className="max-w-6xl mx-auto ui-panel">
-        <div className="flex justify-between items-center mb-item">
+    <div className="ui-page p-2">
+      <div className=" ui-panel p-2">
+        <div className="flex justify-between gap-2 p-2">
           <h2 className="text-page-title text-brand-dark">Counter Management</h2>
           <button
             onClick={() => setShowCreateModal(true)}
@@ -334,7 +334,7 @@ export default function CounterManager({ clientId, token }) {
           </button>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-tiles">
+        <div className="grid md:grid-cols-3 gap-tiles">
           {counters.map((counter) => (
             <div
               key={counter.id}
