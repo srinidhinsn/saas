@@ -61,7 +61,7 @@ const Super_User_Tenant = ({ clientId, token }) => {
 
   return (
     <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[1100] font-inter max-w-[calc(100vw-1rem)]">
-      <div className="ui-toggle !flex-nowrap !bg-surface !border-brand-line shadow-soft overflow-x-auto scrollbar-hide">
+      {/* <div className="ui-toggle !flex-nowrap !bg-surface !border-brand-line shadow-soft overflow-x-auto scrollbar-hide">
         {loading &&
           [1, 2, 3].map((i) => (
             <div key={i} className="w-[72px] h-7 rounded-seg bg-brand-soft animate-pulse" />
@@ -81,7 +81,7 @@ const Super_User_Tenant = ({ clientId, token }) => {
               {r}
             </button>
           ))}
-      </div>
+      </div> */}
     </div>
   );
 };
