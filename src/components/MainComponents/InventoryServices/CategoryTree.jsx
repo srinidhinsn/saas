@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
+import { ChevronDown, ChevronRight, LayoutGrid, X } from 'lucide-react';
 
 // ── Single tree node (read-only, no drag/edit/delete) ──────────────────────
 const OrderTreeNode = ({ category, level = 0, isExpanded, hasChildren, isSelected, onToggle, onSelect }) => {
@@ -79,6 +80,20 @@ useEffect(() => {
       setExpandedCategories(prev => [...new Set([...prev, ...path])]);
     }
   }, [selectedCategoryId, categories]);
+
+  // Mobile: "View all" popup
+  const [showAllCategories, setShowAllCategories] = useState(false);
+
+  // Mobile: keep the selected tab in view
+  const activeTabRef = useRef(null);
+
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView({
+      behavior: "smooth",
+      inline: "center",
+      block: "nearest",
+    });
+  }, [selectedCategoryId]);
 
   const toggleCategory = (id) => {
     setExpandedCategories(prev =>
@@ -196,22 +211,89 @@ useEffect(() => {
           </div>
         )}
 
-        {/* Category pills row */}
-        <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1 px-1">
-          {flattenAll(categories).map(cat => (
+        {/* Category tabs row */}
+        <div className="flex items-center gap-2 px-1 border-b border-brand-tab-line">
+          <div role="tablist" className="ui-tabs scrollbar-hide flex-1 min-w-0">
+            {flattenAll(categories).map(cat => (
+              <button
+                key={cat.id}
+                ref={selectedCategoryId === cat.id ? activeTabRef : null}
+                type="button"
+                role="tab"
+                aria-selected={selectedCategoryId === cat.id}
+                onClick={() => onSelectCategory(cat.id)}
+                className={`ui-tab ${selectedCategoryId === cat.id ? 'ui-tab-active' : ''}`}
+              >
+                <span className="max-w-[160px] truncate">{cat.displayName || cat.name}</span>
+                {cat.children?.length > 0 && (
+                  <span
+                    className={`px-1.5 rounded-badge text-micro font-bold text-brand-dark
+                      ${selectedCategoryId === cat.id ? 'bg-surface' : 'bg-brand-light'}`}
+                  >
+                    {cat.children.length}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          {categories.length > 0 && (
             <button
-              key={cat.id}
-              onClick={() => onSelectCategory(cat.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap flex-shrink-0 transition
-                ${selectedCategoryId === cat.id
-                  ? 'bg-action-primary text-white'
-                  : 'bg-bg-primary border-2 border-border-default hover:border-action-primary'}`}
+              type="button"
+              onClick={() => setShowAllCategories(true)}
+              className="ui-btn !h-10 !w-10 !px-0 flex-shrink-0"
+              aria-label="View all categories"
             >
-              {cat.displayName || cat.name}
+              <LayoutGrid size={18} />
             </button>
-          ))}
+          )}
         </div>
       </div>
+
+      {/* Mobile: all categories popup */}
+      {showAllCategories && createPortal(
+        <div className="ui-backdrop font-sans !z-[9999] lg:hidden" onClick={() => setShowAllCategories(false)}>
+          <div
+            className="flex flex-col w-full max-w-modal max-h-[80dvh] overflow-hidden bg-surface rounded-modal-lg shadow-modal-lg animate-scale-in"
+            role="dialog"
+            aria-modal="true"
+            aria-label="All categories"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-modal py-item-sm bg-brand-light border-b border-brand-line shrink-0">
+              <h3 className="text-panel-title text-brand-dark">All categories</h3>
+              <button
+                type="button"
+                onClick={() => setShowAllCategories(false)}
+                className="ui-btn !h-8 !w-8 !px-0"
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 overflow-y-auto">
+              {flattenAll(categories).map(cat => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectCategory(cat.id);
+                    setShowAllCategories(false);
+                  }}
+                  className={`min-h-[56px] p-2 rounded-panel border text-ui font-semibold break-words
+                    ${selectedCategoryId === cat.id
+                      ? 'bg-brand border-brand text-text-white'
+                      : 'bg-brand-light border-brand-line text-brand-dark'}`}
+                >
+                  {cat.displayName || cat.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </>
   );
 };

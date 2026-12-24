@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ChevronDown, ChevronRight, Edit, Trash2, GripVertical } from 'lucide-react';
 
 const MenuTreeNode = ({
@@ -19,12 +19,23 @@ const MenuTreeNode = ({
   dragOverPosition, onReorderByIndex
 }) => {
   const [hovered, setHovered] = useState(false);
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches
+  );
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 1023px)");
+    const handler = (e) => setIsMobile(e.matches);
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
+  }, []);
+
   const canEdit = category.id !== "dietery" && category.name !== "All Categories";
   const showCount = hasChildren;
+  const showActions = canEdit && (hovered || isMobile);
 
   return (
     <div className="relative" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
-      draggable={canEdit} onDragStart={(e) => canEdit && onDragStart(e, category)} onDragOver={(e) => onDragOver(e, category)}
+      draggable={canEdit && !isMobile} onDragStart={(e) => canEdit && !isMobile && onDragStart(e, category)} onDragOver={(e) => onDragOver(e, category)}
       onDrop={(e) => onDrop(e, category)} onDragEnd={onDragEnd}>
 
       {/* Drop Indicator - Above */}
@@ -41,7 +52,7 @@ const MenuTreeNode = ({
 
         <div className="flex items-center gap-2 flex-1 min-w-0">
           {/* Drag Handle */}
-          {canEdit && (
+          {canEdit && !isMobile && (
             <div className={`flex-shrink-0 cursor-grab active:cursor-grabbing ${isSelected ? "text-white" : "text-text-secondary"}`}>
               <GripVertical size={16} />
             </div>
@@ -76,45 +87,48 @@ const MenuTreeNode = ({
             </span>
           )} */}
 
-          {canEdit && hovered && (
-            <div className="flex gap-1">
+          {showActions && (
+            <div className="flex items-center gap-1">
               <button
                 onClick={(e) => {
                   e.stopPropagation();
                   onEdit(category);
                 }}
-                className="p-1 rounded hover:bg-action-primary hover:text-white transition-colors"
+                aria-label="Edit category"
+                className={`p-1 max-lg:p-2 rounded transition-colors hover:bg-action-primary hover:text-white ${isSelected ? "text-white" : ""}`}
               >
-                <Edit size={12} />
+                <Edit size={isMobile ? 14 : 12} />
               </button>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
                   onDelete(category);
                 }}
-                className="p-1 rounded hover:bg-action-danger hover:text-white transition-colors"
+                aria-label="Delete category"
+                className={`p-1 max-lg:p-2 rounded transition-colors hover:bg-action-danger hover:text-white ${isSelected ? "text-white" : ""}`}
               >
-                <Trash2 size={12} />
+                <Trash2 size={isMobile ? 14 : 12} />
               </button>
-              {canEdit && hovered && (
-                <input
-                  type="number"
-                  min="1"
-                  placeholder="#"
-                  className="w-12 text-xs px-1 py-0.5 border rounded no-spinner"
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === "Enter") {
-                      const index = Number(e.target.value);
-                      if (!index) return;
+              <input
+                type="number"
+                min="1"
+                inputMode="numeric"
+                enterKeyHint="done"
+                placeholder="#"
+                aria-label="Move to position"
+                className="w-12 max-lg:w-10 text-xs max-lg:text-base px-1 py-0.5 border rounded no-spinner text-text-primary"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") {
+                    const index = Number(e.target.value);
+                    if (!index) return;
 
-                      onReorderByIndex(category, index);
-                      e.target.value = "";
-                    }
-                  }}
-                />
-              )}
+                    onReorderByIndex(category, index);
+                    e.target.value = "";
+                  }
+                }}
+              />
             </div>
           )}
         </div>
