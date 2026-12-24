@@ -1007,7 +1007,7 @@ const tableOptions = [['all', 'All'], ['vacant', 'Vacant'], ['occupied', 'Occupi
   .map(([key, label]) => ({ value: key, label: `${label} (${statusCounts[key]})` }));
 
   return (
-    <div className="ui-page p-2 !min-h-0 h-[calc(100vh-4rem)] overflow-y-auto">
+    <div className="ui-page p-2  !min-h-0 h-[calc(100vh-4rem)] overflow-y-auto">
 
       {/* ── Filter bar ── */}
       <section className="ui-panel sticky top-0 z-10 max-md:!p-2">
