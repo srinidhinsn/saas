@@ -469,24 +469,23 @@ const DashBoardPage = () => {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="ui-page">
+    <div className="ui-page p-2">
       <div className="mx-auto">
         {/* Header + filter */}
         <div className="ui-panel flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-vacant opacity-70" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-state-vacant" />
-              </span>
-              <span className="text-micro font-bold uppercase tracking-wider text-state-vacant">Live</span>
-            </div>
-            <h1 className="text-page-title text-brand-dark">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <h1 className="text-page-title text-brand-dark">
               Dashboard
             </h1>
-            <p className="text-ui text-ink-muted mt-1">
-              Showing <span className="font-semibold text-brand-dark">{timeFilter}</span> data · {rangeLabel}
-            </p>
+              <div className="flex items-center gap-2 ">
+                {/* <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-state-vacant opacity-70" /> */}
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-state-vacant" />
+                <span className="text-micro font-bold uppercase tracking-wider text-state-vacant">Live</span>
+              </div>
+              
+            </div>
+            
           </div>
 
           {/* Segmented time filter */}

@@ -174,37 +174,62 @@ const TakeOrder = ({ clientId, token, onOrderUpdate, realm, customerMode = false
         return dineinOnlyTables;
   }, [dineinOnlyTables, floorStatusFilter]);
   
-  const switchToDineIn = () => {
-    setOrderMode('dinein');
-    syncPackagingForOrderMode('dinein');
-  
-    if (activeOrderId && dineinTableId) {
-      setSelectedTable(dineinTableId.toString());
-      return;
-    }
-    // No table chosen yet → ask for one
+const previousModeRef = useRef(null);
+
+const modeTables = {
+  dinein: dineinOnlyTables,
+  walkin: walkinTables,
+  takeaway: takeawayTables,
+  delivery: deliveryTables,
+};
+
+const availableModes = [
+  { key: 'dinein', label: 'Dine In', Icon: Users },
+  { key: 'walkin', label: 'Walk In', Icon: User },
+  { key: 'takeaway', label: 'Takeaway', Icon: Package },
+  { key: 'delivery', label: 'Delivery', Icon: Truck },
+].filter(m => modeTables[m.key].length > 0);
+
+const switchOrderMode = (mode) => {
+  if (mode === orderMode || activeOrderId) return; // a saved order keeps its mode
+
+  previousModeRef.current = { mode: orderMode, table: selectedTable };
+  setOrderMode(mode);
+  syncPackagingForOrderMode(mode);
+  syncDeliveryChargeForOrderMode(mode);
+
+  if (mode === 'dinein') {
     setSelectedTable('');
-    dineinPickedRef.current = false;
     setShowDineinPicker(true);
-  };
-  const switchToTakeaway = () => {
-    setOrderMode('takeaway');
-    setSelectedTable(takeawayTableId?.toString() || '');
-    syncPackagingForOrderMode('takeaway');
-  };
-  
-  const handleDineinPicked = (table) => {
-    dineinPickedRef.current = true;
-    setSelectedTable(table.id.toString());
-    setDineinTableId(table.id.toString());
-    setZoneConfigId(table.config_id || null);
-  };
-  
-  const handleDineinPickerClose = () => {
-    setShowDineinPicker(false);
-    // Closed without picking → go back to takeaway
-    if (!dineinPickedRef.current) switchToTakeaway();
-  };
+    return;
+  }
+
+  const preferredId = { walkin: walkinTableId, takeaway: takeawayTableId, delivery: deliveryTableId }[mode];
+  setSelectedTable(String(preferredId || modeTables[mode][0]?.id || ''));
+  if (mode === 'delivery') setShowDeliveryDetailsModal(true);
+};
+
+const handleDineinPicked = (table) => {
+  previousModeRef.current = null;
+  setSelectedTable(table.id.toString());
+  setDineinTableId(table.id.toString());
+  setZoneConfigId(table.config_id || null);
+};
+
+const handleDineinPickerClose = () => {
+  setShowDineinPicker(false);
+  const prev = previousModeRef.current;
+  previousModeRef.current = null;
+  // Closed without picking, so go back to the previous mode
+  if (prev) {
+    setOrderMode(prev.mode);
+    setSelectedTable(prev.table);
+    syncPackagingForOrderMode(prev.mode);
+    syncDeliveryChargeForOrderMode(prev.mode);
+  }
+};
+
+
   const menuConfig = useMemo(
     () => (clientId ? getMenuConfig(clientId) : null),
     [clientId]
@@ -721,7 +746,7 @@ const handleWalkInSelect = async () => {
    */
   const goToOrderView = () => {
     setCurrentView('order');
-    setShowCart(true);
+    setShowCart(!isMobile);
     window.history.pushState({ view: 'order' }, '');
   };
 
@@ -2245,12 +2270,47 @@ const handleBillFromCart = async () => {
   const selectedCategoryName =
     categoriesFlat.find(c => c.id === selectedCategoryId)?.name || 'All Categories';
 
+  
+  const modeGridCols = availableModes.length === 3 ? 'grid-cols-3' : 'grid-cols-2';
+
+const modeToggle = !customerMode && availableModes.length > 1 && (
+  <div className={`ui-toggle w-full flex-shrink-0 !grid ${modeGridCols} gap-1`}>
+    {availableModes.map(({ key, label, Icon }) => (
+      <button
+        key={key}
+        onClick={() => switchOrderMode(key)}
+        disabled={!!activeOrderId && orderMode !== key}
+        className={`ui-toggle-btn flex items-center justify-center gap-1.5
+          ${orderMode === key ? 'ui-toggle-btn-active' : ''}
+          ${activeOrderId && orderMode !== key ? 'opacity-40 cursor-not-allowed' : ''}`}
+      >
+        <Icon size={14} /> {label}
+      </button>
+    ))}
+  </div>
+);
+
+const tableDropdown = orderMode !== 'dinein' && modeTables[orderMode].length > 1 && (
+  <select
+    value={selectedTable}
+    onChange={(e) => {
+      setSelectedTable(e.target.value);
+      if (orderMode === 'takeaway') setTakeawayTableId(e.target.value);
+    }}
+    className="border-none outline-none rounded-button-sm px-2 py-1 text-ui font-semibold bg-surface text-ink"
+  >
+    {modeTables[orderMode].map(t => (
+      <option key={t.id} value={t.id}>{t.table_number}</option>
+    ))}
+  </select>
+);
+
   // ─────────────────────────────────────────────────────────────────────────
   // Render
   // ─────────────────────────────────────────────────────────────────────────
 
   return (
-    <div className="bg-canvas p-0 h-[calc(100vh-4rem)] overflow-y-auto">
+    <div className="bg-canvas p-0 h-[calc(100vh-4rem)]">
 
       {/* ══════════════ FLOOR VIEW ══════════════ */}
       {currentView === 'floor' && (
@@ -2291,7 +2351,7 @@ const handleBillFromCart = async () => {
 
             {/* ── Category sidebar ── */}
             <div className="xl:col-span-1 min-w-0 w-full overflow-hidden">
-              <div className="lg:h-[calc(98dvh-4rem)] lg:overflow-y-auto pr-1">
+              <div className="lg:h-[calc(98dvh-4rem)] lg:overflow-y-auto ">
                 <CategoryTree
                   categories={categories}
                   selectedCategoryId={selectedCategoryId}
@@ -2323,14 +2383,14 @@ const handleBillFromCart = async () => {
                     </button>
                     )}
 
-                    {/* Dietary type pills */}
-                    <div className="flex gap-1.5 overflow-x-auto flex-1 min-w-0 whitespace-nowrap py-1">
+                    {/* Dietary type tabs */}
+                    <div role="tablist" className="ui-tabs scrollbar-hide flex-1 min-w-0 !mb-0 !py-1">
                       <button
+                        type="button"
+                        role="tab"
+                        aria-selected={!selectedDietary}
                         onClick={() => setSelectedDietary(null)}
-                        className={`px-3 py-1.5 rounded-badge text-ui font-semibold whitespace-nowrap flex-shrink-0 transition-all border
-        ${!selectedDietary
-                            ? 'bg-brand-soft text-brand-darker border-brand-ring shadow-seg-active'
-                            : 'bg-brand-light text-ink-toggle border-brand-line hover:border-brand-ring'}`}
+                        className={`ui-tab ${!selectedDietary ? 'ui-tab-active' : ''}`}
                       >
                         All
                       </button>
@@ -2340,11 +2400,11 @@ const handleBillFromCart = async () => {
                         return (
                           <button
                             key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={selectedDietary === key}
                             onClick={() => setSelectedDietary(selectedDietary === key ? null : key)}
-                            className={`px-3 py-1.5 rounded-badge text-ui font-semibold whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 transition-all border
-            ${selectedDietary === key
-                                ? 'bg-brand-soft text-brand-darker border-brand-ring shadow-seg-active'
-                                : 'bg-brand-light text-ink-toggle border-brand-line hover:border-brand-ring'}`}
+                            className={`ui-tab ${selectedDietary === key ? 'ui-tab-active' : ''}`}
                           >
                             {dietaryColorMap[key] && (
                               <span className={`w-2 h-2 rounded-full flex-shrink-0 ${dietaryColorMap[key]}`} />
@@ -2459,12 +2519,6 @@ const handleBillFromCart = async () => {
     onClick={() => setShowDeliveryDetailsModal(true)}
   />
   )}
-                          <DeliveryDetailsModal
-                                   isOpen={showDeliveryDetailsModal}
-                                   onClose={() => setShowDeliveryDetailsModal(false)}
-                                   value={customerDetails}
-                                   onSave={setCustomerDetails}
-                                   customers={customersList} />
                       <div className="flex items-center justify-between text-ui bg-brand-tint border border-brand-line px-3 py-2 rounded-panel">
                         <div className="flex items-center gap-2">
                         {orderMode === 'dinein' && (
@@ -2533,27 +2587,7 @@ const handleBillFromCart = async () => {
                       )}
                     </div>
 
-                    {/* Dine-in / Takeaway toggle */}
-                  {!customerMode && ['dinein', 'takeaway'].includes(orderMode) && (
-                      <div className="mt-3">
-                          <div className="ui-toggle w-full">
-                               <button onClick={switchToDineIn}
-                                        className={`ui-toggle-btn flex-1 flex items-center justify-center gap-2
-                                                    ${orderMode === 'dinein'
-                                                                      ? 'ui-toggle-btn-active'
-                                                                      : ''}`}>
-                                <Users size={16} /> Dine In
-                               </button>
-                               <button
-                                       onClick={switchToTakeaway}
-                                        className={`ui-toggle-btn flex-1 flex items-center justify-center gap-2
-                                                    ${orderMode === 'takeaway'
-                                                                     ? 'ui-toggle-btn-active'
-                                                                     : ''}`}>
-                                <Package size={16} /> Takeaway
-                               </button>
-                          </div>
-                    </div>)}
+                    {modeToggle && <div className="mt-3">{modeToggle}</div>}
 
                     {/* Cart body */}
                     {cart.length === 0 ? (
@@ -2660,7 +2694,7 @@ const handleBillFromCart = async () => {
       )}
 
       {/* ── Floating cart button (mobile) ── */}
-      {currentView === 'order' && cart.length > 0 && (
+      {currentView === 'order' && !showCart && (
         <button
           onClick={() => setShowCart(true)}
           className="fixed bottom-6 right-6 bg-brand text-white p-4 rounded-full shadow-soft z-40 lg:hidden flex items-center gap-2"
@@ -2690,6 +2724,9 @@ const handleBillFromCart = async () => {
             </div>
 
             <div className="flex flex-col flex-1 overflow-hidden p-4">
+              {orderMode === 'delivery' && (
+  <DeliveryDetailsSummary value={customerDetails} onClick={() => setShowDeliveryDetailsModal(true)} />
+)}
               {/* Table info + total */}
               <div className="flex items-center justify-between text-ui bg-brand-tint border border-brand-line px-3 py-2 rounded-panel mb-3">
                 <div className="flex items-center gap-2">
@@ -2754,23 +2791,7 @@ const handleBillFromCart = async () => {
                 </div>
               )}
 
-              {/* Dine-in / Takeaway toggle */}
-              <div className="ui-toggle w-full mb-3 flex-shrink-0">
-                <button
-                  onClick={switchToDineIn}
-                  className={`ui-toggle-btn flex-1 flex items-center justify-center gap-2
-                    ${orderMode === 'dinein' ? 'ui-toggle-btn-active' : ''}`}
-                >
-                  <Users size={16} /> Dine In
-                </button>
-                <button
-                  onClick={switchToTakeaway}
-                  className={`ui-toggle-btn flex-1 flex items-center justify-center gap-2
-                    ${orderMode === 'takeaway' ? 'ui-toggle-btn-active' : ''}`}
-                >
-                  <Package size={16} /> Takeaway
-                </button>
-              </div>
+              {modeToggle && <div className="mb-3 flex-shrink-0">{modeToggle}</div>}
 
               {/* Scrollable cart items */}
               <div className="flex-1 overflow-y-auto space-y-2">
@@ -2890,6 +2911,12 @@ const handleBillFromCart = async () => {
       )}
 
       {/* ── Modals ── */}
+      <DeliveryDetailsModal
+                                   isOpen={showDeliveryDetailsModal}
+                                   onClose={() => setShowDeliveryDetailsModal(false)}
+                                   value={customerDetails}
+                                   onSave={setCustomerDetails}
+                                   customers={customersList} />
       <LineItemsModal
         isOpen={lineItemsModalOpen}
         onClose={() => {

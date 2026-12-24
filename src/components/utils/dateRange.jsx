@@ -1,5 +1,5 @@
-
 import React, { useRef } from 'react';
+import HRSelect from './styles/HRSelect';
 
 export const getDateRangeFromPreset = (preset, customFrom, customTo) => {
   const now = new Date();
@@ -31,17 +31,58 @@ export const parseISTTimestamp = (createdAt) => {
     : new Date(raw + 'Z').getTime() - IST_OFFSET_MS;
 };
 
-export const DateRangeFilter = ({ datePreset, setDatePreset, customFrom, setCustomFrom, customTo, setCustomTo }) => {
+const DATE_PRESET_OPTIONS = [
+  { value: 'today', label: 'Today' },
+  { value: '1w', label: 'Last 1 Week' },
+  { value: '15d', label: 'Last 15 Days' },
+  { value: '1m', label: 'Last 1 Month' },
+  { value: '3m', label: 'Last 3 Months' },
+  { value: '6m', label: 'Last 6 Months' },
+  { value: 'custom', label: 'Custom Range' },
+];
+
+// From / To date inputs shared by both designs (only the wrapper class differs)
+const CustomDateInputs = ({ wrapperClass, customFrom, setCustomFrom, customTo, setCustomTo, customFromRef, customToRef }) => {
+  const todayDate = new Date().toISOString().split('T')[0];
+
+  return (
+    <>
+      <div className={`${wrapperClass} min-w-[145px]`}>
+        <label className="ui-filter-label">From Date</label>
+        <input
+          ref={customFromRef}
+          type="date"
+          value={customFrom}
+          max={customTo}
+          onChange={e => { setCustomFrom(e.target.value); setTimeout(() => customToRef.current?.showPicker?.(), 50); }}
+          className="ui-filter-control"
+        />
+      </div>
+
+      <div className={`${wrapperClass} min-w-[145px]`}>
+        <label className="ui-filter-label">To Date</label>
+        <input
+          ref={customToRef}
+          type="date"
+          value={customTo}
+          min={customFrom}
+          max={todayDate}
+          onChange={e => setCustomTo(e.target.value)}
+          className="ui-filter-control"
+        />
+      </div>
+    </>
+  );
+};
+
+// Design 1: native <select> inside a ui-btn box
+export const DateRangeFilterSelect = ({ datePreset, setDatePreset, customFrom, setCustomFrom, customTo, setCustomTo }) => {
   const customFromRef = useRef(null);
   const customToRef = useRef(null);
-  const todayDate = new Date().toISOString().split('T')[0];
 
   return (
     <div className="flex flex-wrap items-end gap-2">
       <div className="ui-btn min-w-[125px]">
-        {/* <label className="ui-filter-label">
-          Date Range
-        </label> */}
         <select
           value={datePreset}
           onChange={e => {
@@ -50,44 +91,61 @@ export const DateRangeFilter = ({ datePreset, setDatePreset, customFrom, setCust
             if (val === 'custom') setTimeout(() => customFromRef.current?.showPicker?.(), 50);
           }}
           className="ui-filter-control cursor-pointer appearance-none p-2">
-          <option value="today">Today</option>
-          <option value="1w">Last 1 Week</option>
-          <option value="15d">Last 15 Days</option>
-          <option value="1m">Last 1 Month</option>
-          <option value="3m">Last 3 Months</option>
-          <option value="6m">Last 6 Months</option>
-          <option value="custom">Custom Range</option>
+          {DATE_PRESET_OPTIONS.map(opt => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
         </select>
       </div>
 
       {datePreset === 'custom' && (
-        <>
-          <div className="ui-btn min-w-[145px]">
-            <label className="ui-filter-label">From Date</label>
-            <input
-              ref={customFromRef}
-              type="date"
-              value={customFrom}
-              max={customTo}
-              onChange={e => { setCustomFrom(e.target.value); setTimeout(() => customToRef.current?.showPicker?.(), 50); }}
-              className="ui-filter-control"
-            />
-          </div>
-
-          <div className="ui-btn min-w-[145px]">
-            <label className="ui-filter-label">To Date</label>
-            <input
-              ref={customToRef}
-              type="date"
-              value={customTo}
-              min={customFrom}
-              max={todayDate}
-              onChange={e => setCustomTo(e.target.value)}
-              className="ui-filter-control"
-            />
-          </div>
-        </>
+        <CustomDateInputs
+          wrapperClass="ui-btn"
+          customFrom={customFrom}
+          setCustomFrom={setCustomFrom}
+          customTo={customTo}
+          setCustomTo={setCustomTo}
+          customFromRef={customFromRef}
+          customToRef={customToRef}
+        />
       )}
     </div>
   );
 };
+
+// Design 2: HRSelect with a "Date Range" label
+export const DateRangeFilterHR = ({ datePreset, setDatePreset, customFrom, setCustomFrom, customTo, setCustomTo }) => {
+  const customFromRef = useRef(null);
+  const customToRef = useRef(null);
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <HRSelect
+        label="Date Range"
+        align="right"
+        className="min-w-[125px]"
+        value={datePreset}
+        options={DATE_PRESET_OPTIONS}
+        onChange={(val) => {
+          setDatePreset(val);
+          if (val === 'custom') setTimeout(() => customFromRef.current?.showPicker?.(), 50);
+        }}
+      />
+
+      {datePreset === 'custom' && (
+        <CustomDateInputs
+          wrapperClass="ui-filter"
+          customFrom={customFrom}
+          setCustomFrom={setCustomFrom}
+          customTo={customTo}
+          setCustomTo={setCustomTo}
+          customFromRef={customFromRef}
+          customToRef={customToRef}
+        />
+      )}
+    </div>
+  );
+};
+
+// Pick a design per page with the `variant` prop: "select" (design 1) or "hr" (design 2)
+export const DateRangeFilter = ({ variant = 'select', ...props }) =>
+  variant === 'hr' ? <DateRangeFilterHR {...props} /> : <DateRangeFilterSelect {...props} />;

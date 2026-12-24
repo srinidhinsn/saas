@@ -113,7 +113,7 @@ const InnerAuthenticatedApp = ({ token, onLogout }) => {
         />
       </main>
       
-      <Footer />
+      {/* <Footer /> */}
       </div>
     </OperationGuardProvider>
   );

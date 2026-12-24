@@ -19,6 +19,20 @@ import {
 
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 
+const useMediaQuery = (query) => {
+    const [matches, setMatches] = useState(
+        () => typeof window !== 'undefined' && window.matchMedia(query).matches
+    );
+    useEffect(() => {
+        const mql = window.matchMedia(query);
+        const handler = (e) => setMatches(e.matches);
+        setMatches(mql.matches);
+        mql.addEventListener('change', handler);
+        return () => mql.removeEventListener('change', handler);
+    }, [query]);
+    return matches;
+};
+
 export default function BillingPage({ clientId, token }) {
   const navigate = useNavigate();
   const hasFetchedRef = useRef(false);
@@ -40,6 +54,7 @@ export default function BillingPage({ clientId, token }) {
   const [showViewModal, setShowViewModal] = useState(false);
   const [cancelOrderModal, setCancelOrderModal] = useState({ isOpen: false, orderId: null });
   const [itemDeleteModal, setItemDeleteModal] = useState({ isOpen: false, item: null, orderId: null });
+  const isMobile = useMediaQuery('(max-width: 767px)');
 
   // the date range currently loaded from the server (today on first load)
   const loadedRangeRef = useRef({ from: todayStr(), to: todayStr() });
@@ -376,6 +391,8 @@ useEffect(() => {
       headerName: 'Order ID',
       field: 'dinein_order_id',
       minWidth: 120,
+      minWidth: isMobile ? 100 : 120,
+      pinned: isMobile ? 'left' : null,
       cellRenderer: (params) => (
         <div className="text-body-sm font-bold text-brand-dark">#{params.value}</div>
       ),
@@ -397,6 +414,7 @@ useEffect(() => {
       headerName: 'Items',
       field: 'items',
       minWidth: 100,
+      hide: isMobile,
       valueGetter: (params) => `${params.data?.items?.length || 0} items`,
     },
     {
@@ -472,24 +490,42 @@ useEffect(() => {
 },
   ];
 
-  const billingToolbarLeft = (
-  <div className="flex flex-wrap items-end gap-4">
-    <span className="text-panel-title text-brand-dark whitespace-nowrap">
-      {filteredOrders.length} orders found
-    </span>
+  const toolbarCount = (
+  <span className="text-panel-title text-brand-dark whitespace-nowrap flex items-center">
+    {filteredOrders.length} orders found
+  </span>
+);
 
-    <DateRangeFilter
-      datePreset={datePreset}
-      setDatePreset={setDatePreset}
-      customFrom={customFrom}
-      setCustomFrom={setCustomFrom}
-      customTo={customTo}
-      setCustomTo={setCustomTo}
-    />
+const toolbarDateFilter = (
+  <DateRangeFilter
+    datePreset={datePreset}
+    setDatePreset={setDatePreset}
+    customFrom={customFrom}
+    setCustomFrom={setCustomFrom}
+    customTo={customTo}
+    setCustomTo={setCustomTo}
+  />
+);
+
+// Mobile: your design (goes in toolbarRight)
+const billingToolbarMobile = (
+  <div className="flex w-full gap-6 sm:flex-row sm:flex-wrap sm:items-end sm:justify-end sm:gap-4">
+    <div className="text-panel-title text-brand-dark whitespace-nowrap text-right flex items-center">
+      {filteredOrders.length} orders found
+    </div>
+    {toolbarDateFilter}
+  </div>
+);
+
+// Desktop: the layout from my last suggestion (goes in toolbarLeft)
+const billingToolbarDesktop = (
+  <div className="flex flex-wrap items-end gap-4">
+    {toolbarCount}
+    {toolbarDateFilter}
   </div>
 );
   return (
-    <div className="min-h-screen bg-canvas p-4 md:p-6">
+    <div className="ui-page p-1">
       <div className="max-w-[1800px] mx-auto">
 
         {/* Orders Table */}
@@ -506,7 +542,8 @@ useEffect(() => {
               domLayout="normal"
               height={600}
               exportFileName="billing-orders"
-              toolbarLeft={billingToolbarLeft}
+              toolbarLeft={isMobile ? null : billingToolbarDesktop}
+              toolbarRight={isMobile ? billingToolbarMobile : null}
               overlayNoRowsTemplate={
                 '<div style="text-align:center"><div style="font-size:48px">📭</div><div style="font-weight:700">No Orders Found</div><div style="opacity:.7;font-size:13px">Try adjusting your filters</div></div>'
               }

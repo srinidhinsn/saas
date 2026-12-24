@@ -166,6 +166,16 @@ const generateCategoryId = (name, parentName, existingCategories = [], parentId 
   };
   const hasInitializedExpanded = useRef(false)
 
+  const activeTabRef = useRef(null);
+
+useEffect(() => {
+  activeTabRef.current?.scrollIntoView({
+    behavior: "smooth",
+    inline: "center",
+    block: "nearest",
+  });
+}, [selectedCategoryId]);
+
   useEffect(() => {
     if (!displayCategories.length) return;
     
@@ -915,72 +925,32 @@ const generateCategoryId = (name, parentName, existingCategories = [], parentId 
     return flat;
   };
 
-  const renderMobileCategories = (items) => {
-    const flatCategories = flattenAllCategories(items);
+  const renderMobileCategories = (items) =>
+  flattenAllCategories(items).map((category) => {
+    const isSelected = selectedCategoryId === category.id;
 
-    return flatCategories.map((category) => {
-      const isSelected = selectedCategoryId === category.id;
-      const canEdit = !category.isVirtualRoot;
-      const showActions = isSelected && canEdit;
-
-      return (
-        <div
-          key={category.id || category.name}
-          className={`
-            flex items-stretch flex-shrink-0
-            h-9 overflow-hidden
-            rounded-badge shadow-button
-            transition-colors
-            ${isSelected
-              ? 'bg-brand text-text-white shadow-seg-active'
-              : 'bg-surface border border-brand-line text-ink-soft'
-            }
-          `}
-        >
-          <button
-            type="button"
-            onClick={() => onSelectCategory(category.id)}
-            className={`
-              flex items-center justify-between gap-2
-              px-3 min-w-[96px] max-w-[160px]
-              font-semibold text-ui whitespace-nowrap
-              transition-colors
-              ${isSelected ? '' : 'hover:bg-brand-light'}
-            `}
+    return (
+      <button
+        key={category.id || category.name}
+        ref={isSelected ? activeTabRef : null}
+        type="button"
+        role="tab"
+        aria-selected={isSelected}
+        onClick={() => onSelectCategory(category.id)}
+        className={`ui-tab ${isSelected ? "ui-tab-active" : ""}`}
+      >
+        <span className="max-w-[160px] truncate">{category.name}</span>
+        {category.showCount && (
+          <span
+            className={`px-1.5 rounded-badge text-micro font-bold text-brand-dark
+              ${isSelected ? "bg-surface" : "bg-brand-light"}`}
           >
-            <span className="truncate">{category.name}</span>
-            {category.showCount && (
-              <span className={`text-micro px-2 py-0.5 rounded-badge font-bold
-                ${isSelected ? 'bg-white text-brand-dark' : 'bg-brand-light text-brand-dark'}`}>
-                {category.count}
-              </span>
-            )}
-          </button>
-
-          {showActions && (
-            <div className="flex items-stretch border-l border-white/25">
-              <button
-                type="button"
-                onClick={() => handleEdit(category)}
-                className="grid place-items-center w-9 hover:bg-white/15 active:bg-white/25 transition-colors"
-                aria-label={`Edit ${category.name}`}
-              >
-                <Edit size={14} />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDelete(category)}
-                className="grid place-items-center w-9 border-l border-white/25 hover:bg-white/15 active:bg-white/25 transition-colors"
-                aria-label={`Delete ${category.name}`}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          )}
-        </div>
-      );
-    });
-  };
+            {category.count}
+          </span>
+        )}
+      </button>
+    );
+  });
 
   const handleReorderByIndex = async (category, newIndex) => {
     const parentId = findParentIdFromTree(categories, category.id);
@@ -1066,7 +1036,9 @@ const generateCategoryId = (name, parentName, existingCategories = [], parentId 
     "outline-none placeholder:text-ink-faint transition-colors resize-none " +
     "focus:border-brand-ring focus:shadow-focus-ring";
  
-
+const selectedCategory = flattenAllCategories(displayCategories).find(
+  (cat) => cat.id === selectedCategoryId
+);
 
   return (
     <>
@@ -1093,47 +1065,51 @@ const generateCategoryId = (name, parentName, existingCategories = [], parentId 
         </div>
       </div>
  
-      {/* Mobile: Horizontal Scrollable List */}
-      <div className="lg:hidden mb-4">
-        <div className="flex items-center justify-between mb-3 px-2">
-          <h3 className="text-panel-title text-brand-dark">
-            Categories
-          </h3>
+      {/* Mobile: Tabs */}
+<div className="lg:hidden">
+  <div className="flex items-center justify-between gap-item-sm px-2">
+    <h3 className="text-panel-title text-brand-dark">Categories</h3>
+
+    <div className="flex gap-item-sm">
+      {selectedCategory && !selectedCategory.isVirtualRoot && (
+        <>
           <button
-            onClick={() => setShowAddModal(true)}
-            className="ui-btn ui-btn-add !h-7 !w-7 !px-0 flex-shrink-0"
-            title="Add new category"
+            type="button"
+            onClick={() => handleEdit(selectedCategory)}
+            className="ui-btn ui-btn-update !h-8 !w-8 !px-0"
+            aria-label={`Edit ${selectedCategory.name}`}
           >
-            <Plus size={14} />
+            <Edit size={14} />
           </button>
-        </div>
- 
-        <div
-          className="
-    relative
-    overflow-x-auto
-    overflow-y-hidden
-    scrollbar-hide
-    px-2
-  "
-        >
-          <div
-            className="
-      flex gap-2 pb-2
-      min-w-full
-    "
+          <button
+            type="button"
+            onClick={() => handleDelete(selectedCategory)}
+            className="ui-btn ui-btn-delete !h-8 !w-8 !px-0"
+            aria-label={`Delete ${selectedCategory.name}`}
           >
-            {categories && categories.length > 0 ? (
-              // renderMobileCategories(categories)
-              renderMobileCategories(displayCategories)
-            ) : (
-              <div className="text-ink-muted text-ui py-2">
-                No categories
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+            <Trash2 size={14} />
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        onClick={() => setShowAddModal(true)}
+        className="ui-btn ui-btn-add !h-8 !w-8 !px-0"
+        aria-label="Add new category"
+      >
+        <Plus size={14} />
+      </button>
+    </div>
+  </div>
+
+  {categories?.length > 0 ? (
+    <div role="tablist" className="ui-tabs scrollbar-hide border-b border-brand-tab-line">
+      {renderMobileCategories(displayCategories)}
+    </div>
+  ) : (
+    <div className="px-2 py-2 text-ui text-ink-muted">No categories</div>
+  )}
+</div>
  
       {/* Add Modal */}
       {showAddModal && createPortal(
